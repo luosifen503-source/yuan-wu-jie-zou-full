@@ -632,8 +632,13 @@ var DIFFS = {
    5.5→约 1.45 秒（旧默认慢档 2.9 秒的一半，明显更快），
    10.0→0.70 秒。 */
 var selSpeedValue = 5.5;
+var _apCacheV=null,_apCache=1.45;
 function approachTime(){
-  return 3.0 * Math.pow(7/30, (selSpeedValue-1)/9);
+  if(_apCacheV!==selSpeedValue){
+    _apCacheV=selSpeedValue;
+    _apCache=3.0 * Math.pow(7/30, (selSpeedValue-1)/9);
+  }
+  return _apCache;
 }
 /* 谱面镜像：开局时对整张谱面做一次几何变换——音符方向、
    SLIDE 轨迹（起点/终点/滑动方向）、TOUCH 位置一起变，
@@ -9912,8 +9917,13 @@ function simaiSlidePath(segs){
   return pts;
 }
 function simaiPathPoint(path,frac){
-  var total=0,i,lens=[];
-  for(i=1;i<path.length;i++){ var d=Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]); lens.push(d); total+=d; }
+  /* 轨迹每帧被采样几十次，段长只算一次挂在数组上 */
+  var lens=path._lens,total=path._total,i;
+  if(!lens){
+    lens=[]; total=0;
+    for(i=1;i<path.length;i++){ var d=Math.hypot(path[i][0]-path[i-1][0],path[i][1]-path[i-1][1]); lens.push(d); total+=d; }
+    path._lens=lens; path._total=total;
+  }
   var target=clamp(frac,0,1)*total;
   for(i=1;i<path.length;i++){
     if(target<=lens[i-1]||i===path.length-1){
@@ -10102,9 +10112,28 @@ function diffLevelHTML(songKey,diffKey){
 var curBeat = 60/150.05, curLen = SONGS.gulu.len, chartEnd = 0;
 
 var canvas = document.getElementById("game");
-var ctx2d = canvas.getContext("2d");
+/* desynchronized: 允许浏览器低延迟呈现，触摸跟手少一帧缓冲 */
+var ctx2d = canvas.getContext("2d",{desynchronized:true});
 var stage = document.getElementById("stage");
-var view = { w:0, h:0, cx:0, cy:0, R:100 };
+var view = { w:0, h:0, cx:0, cy:0, R:100, dpr:1 };
+/* 帧时间步（秒，rAF 时间戳算）与谱面活动窗口：chart 按时间
+   排序后，判定/绘制只扫 [chartStartIdx, 上界) 这一段，
+   不再每帧遍历整张千级谱面。 */
+var frameDt=1/60, lastFrameMs=0, chartStartIdx=0;
+var frameEma=16.7, slowFrames=0, dprScale=1; /* 自适应降分辨率保帧率 */
+function chartUpperIdx(limitTime){
+  var lo=chartStartIdx,hi=chart.length;
+  while(lo<hi){
+    var mid=(lo+hi)>>1;
+    if(chart[mid].time<=limitTime) lo=mid+1; else hi=mid;
+  }
+  return lo;
+}
+function advanceChartStart(now){
+  while(chartStartIdx<chart.length
+    &&chart[chartStartIdx].state==="done"
+    &&chart[chartStartIdx].time<now-0.5) chartStartIdx++;
+}
 /* 外圈按钮上的键盘字母：触摸设备（手机）不显示，只留按钮标记；
    桌面键盘玩时显示。用到键盘自动显示，触摸点按自动隐藏。 */
 var showKeyLabels = !(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -12929,13 +12958,19 @@ var GRADES=["miss","good","great","perfect","cp"];
    全大P = 101.0000%，全小p ≈ 100.15%。 */
 var RATIO={cp:1,perfect:0.999,great:0.8,good:0.5,miss:0};
 var GRADE_TEXT={cp:"CRITICAL PERFECT",perfect:"PERFECT",great:"GREAT",good:"GOOD",miss:"MISS"};
+var WIN_BASE={brk:[0.04,0.07,0.11,0.16],touch:[0.06,0.11,0.17,0.24],
+  touchHold:[0.07,0.12,0.18,0.25],normal:[0.05,0.095,0.15,0.21]};
+var _winCache={};
 function windowsFor(note){
-  var f=DIFFS[selDiff].win, base;
-  if(note.type==="break"||note.brk) base=[0.04,0.07,0.11,0.16];
-  else if(note.type==="touch") base=[0.06,0.11,0.17,0.24];
-  else if(note.type==="touchHold") base=[0.07,0.12,0.18,0.25];
-  else base=[0.05,0.095,0.15,0.21];
-  return base.map(function(w){return w*f;});
+  var kind=(note.type==="break"||note.brk)?"brk"
+    :(note.type==="touch"?"touch":(note.type==="touchHold"?"touchHold":"normal"));
+  var key=selDiff+"|"+kind, w=_winCache[key];
+  if(!w){
+    var f=DIFFS[selDiff].win;
+    w=WIN_BASE[kind].map(function(x){return x*f;});
+    _winCache[key]=w;
+  }
+  return w;
 }
 function gradeFor(note,dtAbs){
   var w=windowsFor(note);
@@ -12983,6 +13018,8 @@ function buzzThrottled(pat,minGap){
 }
 function spawnParticles(x,y,count,colors,opt){
   if(!selParticles) return;
+  if(frameEma>19) count=Math.ceil(count/2);
+  if(particles.length>150) particles.splice(0,particles.length-150);
   opt=opt||{};
   var t=performance.now()/1000;
   for(var i=0;i<count;i++){
@@ -12997,12 +13034,12 @@ function spawnParticles(x,y,count,colors,opt){
       grav:opt.grav!=null?opt.grav:150,
       rot:Math.random()*Math.PI*2,vr:(Math.random()-0.5)*14});
   }
-  if(particles.length>300) particles.splice(0,particles.length-300);
+  if(particles.length>190) particles.splice(0,particles.length-190);
 }
 function spawnRing(x,y,grade,kind,delay,color){
   hitRings.push({x:x,y:y,t:performance.now()/1000+(delay||0),
     grade:grade,kind:kind||"hit",color:color||null});
-  if(hitRings.length>70) hitRings.splice(0,hitRings.length-70);
+  if(hitRings.length>44) hitRings.splice(0,hitRings.length-44);
 }
 /* 长音符头部接住：小光圈 + 少量粒子 + 轻震 */
 function fxHead(note,grade){
@@ -13209,7 +13246,8 @@ function pressLane(lane,strict,pressAngle,atTime,allowEmpty,targetNote){
     best=targetNote; bestDt=Math.abs(now-targetNote.time);
     bestSignedDt=now-targetNote.time;
   }
-  for(var i=0;!best&&i<chart.length;i++){
+  var laneEnd=chartUpperIdx(now+0.5);
+  for(var i=chartStartIdx;!best&&i<laneEnd;i++){
     var n=chart[i];
     if(n.state!=="pending"||n.lane==null) continue;
     if(n.type!=="tap"&&n.type!=="break"&&n.type!=="hold"&&n.type!=="slide") continue;
@@ -13227,7 +13265,7 @@ function pressLane(lane,strict,pressAngle,atTime,allowEmpty,targetNote){
     /* 按上正在走的灰长条不是空按：不发空按声，
        updateGame 那边恢复彩色并累计按住时长 */
     var rehold=false;
-    for(var ri=0;ri<chart.length;ri++){
+    for(var ri=chartStartIdx;ri<laneEnd;ri++){
       var rn=chart[ri];
       if(rn.type==="hold"&&rn.state==="holding"
          &&now>=rn.time&&now<=rn.time+rn.dur
@@ -13253,7 +13291,8 @@ function pressPoint(x,y,atTime,allowEmpty,targetNote){
   var now=(atTime!=null)?atTime:judgeNow(), info=posInfo(x,y);
   // TOUCH / TOUCH HOLD 优先
   var best=(targetNote&&targetNote.state==="pending")?targetNote:null,bestScore=1e9;
-  for(var i=0;!best&&i<chart.length;i++){
+  var ptEnd=chartUpperIdx(now+0.5);
+  for(var i=chartStartIdx;!best&&i<ptEnd;i++){
     var n=chart[i];
     if(n.state!=="pending") continue;
     if(n.type==="touch"){
@@ -13278,15 +13317,16 @@ function pressPoint(x,y,atTime,allowEmpty,targetNote){
            Touch 一起判定，不用逐个点。 */
         if(!targetNote){
           var palmR=view.R*(info.rf<0.3?0.82:0.52);
-          chart.forEach(function(n){
-            if(n.state!=="pending"||n.type!=="touch") return;
-            if(Math.abs(n.time-best.time)>0.03) return;
-            var pp=notePoint(n);
+          for(var pi2=chartStartIdx;pi2<ptEnd;pi2++){
+            var pn=chart[pi2];
+            if(pn.state!=="pending"||pn.type!=="touch") continue;
+            if(Math.abs(pn.time-best.time)>0.03) continue;
+            var pp=notePoint(pn);
             if(Math.hypot(x-pp.x,y-pp.y)<=palmR){
-              n.hitDt=now-n.time;
-              applyJudgment(n,gradeFor(n,Math.abs(now-n.time))||g);
+              pn.hitDt=now-pn.time;
+              applyJudgment(pn,gradeFor(pn,Math.abs(now-pn.time))||g);
             }
-          });
+          }
         }
       }
       return;
@@ -13296,26 +13336,81 @@ function pressPoint(x,y,atTime,allowEmpty,targetNote){
   if(info.rf>0.15) pressLane(info.lane,false,info.angle,null,allowEmpty&&!ticked);
   else if(allowEmpty&&!ticked){
     /* 按上正在走的灰中心长按不是空按 */
-    var reholdC=chart.some(function(n){
-      return n.type==="touchHold"&&n.state==="holding"
-        &&now>=n.time&&now<=n.time+n.dur;
-    });
+    var reholdC=false;
+    for(var rci=chartStartIdx;rci<ptEnd;rci++){
+      var rcn=chart[rci];
+      if(rcn.type==="touchHold"&&rcn.state==="holding"
+        &&now>=rcn.time&&now<=rcn.time+rcn.dur){ reholdC=true; break; }
+    }
     if(!reholdC) emptyCenterSfx();
   }
 }
-function slidePointAt(note,frac){
+function slidePointAtInto(note,frac,out){
   if(note.path){ /* 原版轨迹折线 */
     var pp=simaiPathPoint(note.path,frac);
-    return {x:view.cx+pp[0]*view.R, y:view.cy+pp[1]*view.R, angle:pp[2]};
+    out.x=view.cx+pp[0]*view.R; out.y=view.cy+pp[1]*view.R; out.angle=pp[2];
+    return out;
   }
   if(note.cross){ // 横穿圆心：沿直径直线滑到对侧
-    var sp=lanePos(note.lane,view.R), ep=lanePos(note.endLane,view.R);
-    return {x:sp.x+(ep.x-sp.x)*frac, y:sp.y+(ep.y-sp.y)*frac,
-      angle:Math.atan2(ep.y-sp.y,ep.x-sp.x)};
+    var sa=laneAngle(note.lane), ea=laneAngle(note.endLane);
+    var sx=view.cx+Math.cos(sa)*view.R, sy=view.cy+Math.sin(sa)*view.R;
+    var ex=view.cx+Math.cos(ea)*view.R, ey=view.cy+Math.sin(ea)*view.R;
+    out.x=sx+(ex-sx)*frac; out.y=sy+(ey-sy)*frac;
+    out.angle=Math.atan2(ey-sy,ex-sx);
+    return out;
   }
   var a=laneAngle(note.lane)+note.delta*(Math.PI/4)*frac;
-  return {x:view.cx+Math.cos(a)*view.R, y:view.cy+Math.sin(a)*view.R,
-    angle:a+(note.delta>0?Math.PI/2:-Math.PI/2)};
+  out.x=view.cx+Math.cos(a)*view.R; out.y=view.cy+Math.sin(a)*view.R;
+  out.angle=a+(note.delta>0?Math.PI/2:-Math.PI/2);
+  return out;
+}
+function slidePointAt(note,frac){
+  return slidePointAtInto(note,frac,{x:0,y:0,angle:0});
+}
+/* 手指投影到轨迹上的进度与离轨距离：检查点按「划过这一段」
+   判定（原版是轨迹段判定，不是点判定），手指贴着轨迹划
+   过去就逐个点亮箭头，不必精确压中检查点圆心。 */
+var _projPt={x:0,y:0,angle:0};
+function slideFingerProj(note,x,y){
+  var frac;
+  var wseg=note.wifi?wifiSegAt(note,clamp(note.checkpointsHit/note.checkpoints,0,1)):null;
+  if(wseg){
+    var wa=laneAngle(wseg.from), wb=laneAngle(wseg.to);
+    var ax=view.cx+Math.cos(wa)*view.R, ay=view.cy+Math.sin(wa)*view.R;
+    var bx=view.cx+Math.cos(wb)*view.R, by=view.cy+Math.sin(wb)*view.R;
+    var vx=bx-ax, vy=by-ay, len2=vx*vx+vy*vy;
+    var local=len2?((x-ax)*vx+(y-ay)*vy)/len2:0;
+    frac=wseg.f0+clamp(local,0,1)*(wseg.f1-wseg.f0);
+  }else if(note.path){
+    var bestD=1e18,bestI=0;
+    for(var pi=0;pi<note.path.length;pi++){
+      var pdx=view.cx+note.path[pi][0]*view.R-x,pdy=view.cy+note.path[pi][1]*view.R-y;
+      var pd=pdx*pdx+pdy*pdy;
+      if(pd<bestD){ bestD=pd; bestI=pi; }
+    }
+    /* 按弧长算进度（多段轨迹各段长度不同，下标占比会偏） */
+    if(!note.path._lens) simaiPathPoint(note.path,0);
+    var arc=0;
+    for(var ai=0;ai<bestI&&ai<note.path._lens.length;ai++) arc+=note.path._lens[ai];
+    frac=note.path._total?arc/note.path._total:0;
+  }else if(note.cross){
+    var sa2=laneAngle(note.lane), ea2=laneAngle(note.endLane);
+    var sx2=view.cx+Math.cos(sa2)*view.R, sy2=view.cy+Math.sin(sa2)*view.R;
+    var ex2=view.cx+Math.cos(ea2)*view.R, ey2=view.cy+Math.sin(ea2)*view.R;
+    var vx2=ex2-sx2, vy2=ey2-sy2;
+    frac=((x-sx2)*vx2+(y-sy2)*vy2)/(vx2*vx2+vy2*vy2);
+  }else{
+    var startA=laneAngle(note.lane), sweep=note.delta*Math.PI/4;
+    var rel=Math.atan2(y-view.cy,x-view.cx)-startA;
+    while(rel>Math.PI)rel-=Math.PI*2;
+    while(rel<-Math.PI)rel+=Math.PI*2;
+    frac=sweep?rel/sweep:0;
+  }
+  frac=clamp(frac,0,1);
+  slidePointAtInto(note,frac,_projPt);
+  var fanD=wifiFanDist(note,frac,x,y);
+  var dist=fanD!=null?fanD:Math.hypot(x-_projPt.x,y-_projPt.y);
+  return {frac:frac,dist:dist};
 }
 /* Wi-Fi 星星（simai w）：一条星星扇形分三条，起点相同，终点是
    目标键位和它左右相邻的两个键位（off=-1/0/1）。三条等宽轨迹、
@@ -13331,23 +13426,32 @@ function wifiSegAt(note,frac){
     if(frac>=segs[i].f0-1e-9&&frac<=segs[i].f1+1e-9) return segs[i];
   return null;
 }
-function wifiBranchPoint(note,off,frac){
+function wifiBranchPointInto(note,off,frac,out){
   var w=wifiSegAt(note,frac);
-  if(!w) return slidePointAt(note,frac);
+  if(!w) return slidePointAtInto(note,frac,out);
   var local=w.f1>w.f0?clamp((frac-w.f0)/(w.f1-w.f0),0,1):1;
-  var sp=lanePos(w.from,view.R), ep=lanePos((w.to+off+8)%8,view.R);
-  return {x:sp.x+(ep.x-sp.x)*local, y:sp.y+(ep.y-sp.y)*local,
-    angle:Math.atan2(ep.y-sp.y,ep.x-sp.x)};
+  var sa=laneAngle(w.from), ea=laneAngle((w.to+off+8)%8);
+  var sx=view.cx+Math.cos(sa)*view.R, sy=view.cy+Math.sin(sa)*view.R;
+  var ex=view.cx+Math.cos(ea)*view.R, ey=view.cy+Math.sin(ea)*view.R;
+  out.x=sx+(ex-sx)*local; out.y=sy+(ey-sy)*local;
+  out.angle=Math.atan2(ey-sy,ex-sx);
+  return out;
+}
+function wifiBranchPoint(note,off,frac){
+  return wifiBranchPointInto(note,off,frac,{x:0,y:0,angle:0});
 }
 /* 手指到扇面在 frac 处横截面的距离：横截面是三条分支在这一
    进度上的连线（左-中-右折线，中间分支比两侧更靠前，不能用
    左右直连的弦代替）。在扇面内任意位置划过都算覆盖这一段，
    不要求贴中间一条、更不必三条逐条划满。
    不在 Wi-Fi 段内返回 null，走普通检查点判定。 */
+var _fanPts=[{x:0,y:0,angle:0},{x:0,y:0,angle:0},{x:0,y:0,angle:0}];
 function wifiFanDist(note,frac,x,y){
   if(!wifiSegAt(note,frac)) return null;
-  var pts=[wifiBranchPoint(note,-1,frac),wifiBranchPoint(note,0,frac),
-           wifiBranchPoint(note,1,frac)];
+  wifiBranchPointInto(note,-1,frac,_fanPts[0]);
+  wifiBranchPointInto(note,0,frac,_fanPts[1]);
+  wifiBranchPointInto(note,1,frac,_fanPts[2]);
+  var pts=_fanPts;
   var best=Infinity;
   for(var i=0;i<2;i++){
     var a=pts[i], b=pts[i+1];
@@ -13376,10 +13480,11 @@ function slideCheckpointFx(n,frac){
   slideTickSfx(n,frac);
   buzzThrottled(6,80);
 }
-function checkSlideCheckpoints(x,y){
+function checkSlideCheckpoints(x,y,prevX,prevY){
   if(state!=="playing") return 0;
   var now=judgeNow(), ticked=0;
-  for(var i=0;i<chart.length;i++){
+  var cpEnd=chartUpperIdx(now+0.3);
+  for(var i=chartStartIdx;i<cpEnd;i++){
     var n=chart[i];
     if(n.type!=="slide"||n.state!=="holding") continue;
     // 星星头延迟期间不推进检查点，开始滑动前一瞬才允许跟随
@@ -13392,23 +13497,40 @@ function checkSlideCheckpoints(x,y){
     var nearDist=nearFan!=null?nearFan:Math.hypot(x-near.x,y-near.y);
     if(nearDist<view.R*0.55){
       n._fxX=x; n._fxY=y; n._fxAt=performance.now()/1000;
-      if(now>=slideStart(n)&&performance.now()-(n._trailAt||0)>42){
+      if(now>=slideStart(n)&&performance.now()-(n._trailAt||0)>50){
         n._trailAt=performance.now();
-        spawnParticles(x,y,2,n.brk?["#ffb020","#ffd60a"]:["#22d3ee","#bffcff"],
+        spawnParticles(x,y,1,n.brk?["#ffb020","#ffd60a"]:["#22d3ee","#bffcff"],
           {shape:"star",speed:36,life:0.42,r:2.8,grav:-14});
       }
     }
     /* 顺序推进检查点，判定宽松。Wi-Fi 星星按扇面判定：手指
        划过扇面这一截面任意位置（贴任意一条分支、或横扫覆盖）
        都推进，不必三条逐条划满；仍须按顺序从起点往终点推进，
-       直接摸终点不跳段。 */
+       直接摸终点不跳段。三种命中任一即可（原版轨迹段判定）：
+       1) 手指压中检查点附近；2) 手指上一采样点到当前点的
+       线段扫过检查点（快滑不漏检，iOS 无合并事件也跟得上）；
+       3) 手指贴着轨迹划过这一段（投影进度到达且离轨不远，
+       允许提前 6% 段长，箭头逐个点亮跟手）。 */
     var cpCap=(autoMode&&n._autoCpCap!=null)?n._autoCpCap:n.checkpoints;
+    var proj=null;
     while(n.checkpointsHit<cpCap){
       var frac=(n.checkpointsHit+1)/n.checkpoints;
       var p=slidePointAt(n,frac);
       var fanD=wifiFanDist(n,frac,x,y);
       var cpDist=fanD!=null?fanD:Math.hypot(x-p.x,y-p.y);
-      if(cpDist<view.R*(fanD!=null?0.30:0.34)){
+      var hitCp=cpDist<view.R*(fanD!=null?0.30:0.34);
+      if(!hitCp&&prevX!=null&&fanD==null){
+        var svx=x-prevX, svy=y-prevY, sl2=svx*svx+svy*svy;
+        if(sl2>1){
+          var sf=clamp(((p.x-prevX)*svx+(p.y-prevY)*svy)/sl2,0,1);
+          hitCp=Math.hypot(p.x-(prevX+svx*sf),p.y-(prevY+svy*sf))<view.R*0.34;
+        }
+      }
+      if(!hitCp){
+        if(!proj) proj=slideFingerProj(n,x,y);
+        hitCp=proj.frac>=frac-0.06&&proj.dist<view.R*0.40;
+      }
+      if(hitCp){
         n.checkpointsHit++;
         ticked++;
         slideCheckpointFx(n,frac);
@@ -13417,12 +13539,16 @@ function checkSlideCheckpoints(x,y){
   }
   return ticked;
 }
+var _canvasRect=null;
 function canvasPos(e){
-  var r=canvas.getBoundingClientRect();
-  return {x:e.clientX-r.left, y:e.clientY-r.top};
+  /* 合并事件里逐个 getBoundingClientRect 会强制布局，
+     rect 只在 resize/按下时刷新，滑动中直接用缓存 */
+  if(!_canvasRect) _canvasRect=canvas.getBoundingClientRect();
+  return {x:e.clientX-_canvasRect.left, y:e.clientY-_canvasRect.top};
 }
 canvas.addEventListener("pointerdown",function(e){
   e.preventDefault();
+  _canvasRect=canvas.getBoundingClientRect();
   if(e.pointerType==="touch") showKeyLabels=false;
   if(AC&&AC.state==="suspended"&&state==="playing") AC.resume();
   /* 手势内顺手解锁音频：真机上定时器里的 play() 可能被拦，
@@ -13452,9 +13578,9 @@ canvas.addEventListener("pointermove",function(e){
   var evts=(e.getCoalescedEvents&&e.getCoalescedEvents().length)?e.getCoalescedEvents():[e];
   for(var i=0;i<evts.length;i++){
     var p=canvasPos(evts[i]), info=posInfo(p.x,p.y);
-    var prevLane=cur.lane;
+    var prevLane=cur.lane, prevX=cur.x, prevY=cur.y;
     cur.x=p.x;cur.y=p.y;cur.lane=info.lane;cur.rf=info.rf;cur.angle=info.angle;
-    checkSlideCheckpoints(p.x,p.y);
+    checkSlideCheckpoints(p.x,p.y,prevX,prevY);
     // 滑动扫过方向区时，宽容地帮打正到点的音符
     if(info.lane!==prevLane && info.rf>0.3) pressLane(info.lane,true,info.angle);
   }
@@ -13777,7 +13903,8 @@ function updateAuto(now){
      演示不因设备卡顿额外断连。断连音符不按：Tap 等判定
      窗过了记 MISS，长条变灰走完、拇指晚摸到的那一小段
      如实累计，尾端占比不够照样 MISS、断 combo。 */
-  for(var j=0;j<chart.length;j++){
+  var autoEnd=chartUpperIdx(now+0.4);
+  for(var j=chartStartIdx;j<autoEnd;j++){
     var n=chart[j];
     if(n._autoFired||n.state==="done"||n._autoMiss) continue;
     if(now<n.time+n._autoDt+judgeOffsetMs/1000) continue;
@@ -13796,7 +13923,7 @@ function updateAuto(now){
   }
   /* 长音符完成度按排好的比例推进（提前抬手/滑漏如实降判定） */
   var jNow=judgeNow();
-  for(var i=0;i<chart.length;i++){
+  for(var i=chartStartIdx;i<autoEnd;i++){
     var m=chart[i];
     if(m.state!=="holding") continue;
     if(m.type==="hold"||m.type==="touchHold"){
@@ -13819,7 +13946,7 @@ function updateAuto(now){
       if(frac>0&&frac<1&&performance.now()-(m._trailAt||0)>46){
         m._trailAt=performance.now();
         var tp=slidePointAt(m,frac);
-        spawnParticles(tp.x,tp.y,2,m.brk?["#ffb020","#ffd60a"]:["#22d3ee","#bffcff"],
+        spawnParticles(tp.x,tp.y,1,m.brk?["#ffb020","#ffd60a"]:["#22d3ee","#bffcff"],
           {shape:"star",speed:36,life:0.42,r:2.8,grav:-14});
       }
     }
@@ -13899,6 +14026,8 @@ function beginGame(auto){
   curBeat=60/SONGS[selSong].bpm;
   curLen=SONGS[selSong].len;
   chart=applyMirror(genChart(selDiff, selSong), selMirror);
+  chart.sort(function(a,b){return a.time-b.time;});
+  chartStartIdx=0;
   chartEnd=chart.reduce(function(m,n){return Math.max(m,noteEnd(n));},0);
   chartMax=chartWeight(chart);
   combo=0;maxCombo=0;earned=0;
@@ -13984,7 +14113,7 @@ function toMenu(){
   if(AC&&AC.state==="suspended") AC.resume();
   state="menu"; lastNow=-99; waitSince=0;
   autoMode=false; clearAutoTouches(); autoBadgeEl.className="";
-  chart=[];particles=[];hitRings=[];pointers.clear();keysDown.clear();
+  chart=[];chartStartIdx=0;particles=[];hitRings=[];pointers.clear();keysDown.clear();
   combo=0;earned=0;chartMax=1;
   cpWeight=0;perfectWeight=0;breakCpWeight=0;breakPerfectWeight=0;breakTotalWeight=0;
   counts={cp:0,perfect:0,great:0,good:0,miss:0};
@@ -14031,7 +14160,12 @@ function updateGame(now){
   now=judgeNow(); /* 判定/MISS 时刻按判定偏移平移 */
   var dtF=clamp(now-lastFrameSong,0,0.25);
   lastFrameSong=now;
-  for(var i=0;i<chart.length;i++){
+  advanceChartStart(now);
+  /* 手指正压在轨迹上也持续推进检查点（每帧一次，不按
+     每条星星重复扫）；自动演示由排好的完成度推进 */
+  if(!autoMode) pointers.forEach(function(p){ checkSlideCheckpoints(p.x,p.y); });
+  var gameEnd=chartUpperIdx(now+0.5);
+  for(var i=chartStartIdx;i<gameEnd;i++){
     var n=chart[i];
     if(n.state==="done") continue;
     var w=windowsFor(n);
@@ -14098,8 +14232,6 @@ function updateGame(now){
         }
         if(now>=n.time+n.dur) applyJudgment(n,longGrade(n));
       }else if(n.type==="slide"){
-        // 手指/鼠标正压在弧线上也持续推进（自动演示由排好的完成度推进）
-        if(!autoMode) pointers.forEach(function(p){ checkSlideCheckpoints(p.x,p.y); });
         if(now>=noteEnd(n)+0.18){
           var frac=n.checkpointsHit/n.checkpoints;
           var g3;
@@ -14112,7 +14244,11 @@ function updateGame(now){
       }
     }
   }
-  progressBar.style.width=clamp(realNow/curLen*100,0,100)+"%";
+  var progPct=Math.round(clamp(realNow/curLen*100,0,100)*10)/10;
+  if(progPct!==updateGame._prog){
+    updateGame._prog=progPct;
+    progressBar.style.width=progPct+"%";
+  }
   if(realNow>Math.min(curLen+0.5, chartEnd+1.1+Math.abs(judgeOffsetMs)/1000)){
     chart.forEach(function(n){ if(n.state!=="done") applyJudgment(n,"miss"); });
     finishGame();
@@ -14120,13 +14256,24 @@ function updateGame(now){
 }
 
 /* ---------------- 绘制 ---------------- */
+var bgCanvas=null;
 function resize(){
   var r=stage.getBoundingClientRect();
-  var dpr=Math.min(window.devicePixelRatio||1,2);
-  view.w=r.width; view.h=r.height;
-  canvas.width=Math.round(r.width*dpr);
-  canvas.height=Math.round(r.height*dpr);
+  /* DPR 上限 2 且总像素封顶约 260 万：老 iPad/大屏上
+     backing store 不再按 2x 全屏硬扛，画面锐度基本无损 */
+  var dpr=Math.min(window.devicePixelRatio||1,2)*dprScale;
+  if(r.width*r.height>0)
+    dpr=Math.max(0.75,Math.min(dpr,Math.sqrt(2600000/(r.width*r.height))));
+  view.w=r.width; view.h=r.height; view.dpr=dpr;
+  var newW=Math.round(r.width*dpr), newH=Math.round(r.height*dpr);
+  if(canvas.width===newW&&canvas.height===newH&&bgCanvas){
+    _canvasRect=null;
+    return;
+  }
+  canvas.width=newW;
+  canvas.height=newH;
   ctx2d.setTransform(dpr,0,0,dpr,0,0);
+  _canvasRect=null;
   view.cx=r.width/2;
   view.R=Math.max(78,Math.min(r.width,r.height)/2-40);
   if(view.R>540) view.R=540;
@@ -14140,8 +14287,71 @@ function resize(){
   judgePop.style.top=Math.round(view.cy-view.R*0.17)+"px";
   if(typeof countdownEl!=="undefined"&&countdownEl)
     countdownEl.style.top=Math.round(view.cy)+"px";
+  buildBackground();
 }
 window.addEventListener("resize",resize);
+/* 静态背景预渲染：机台边框/灯带/圆屏底/光晕/扇区分隔线/
+   参考环只在 resize 时画一次进离屏画布，每帧只贴一张图，
+   不再每帧重建四个渐变 + 36 段灯带 + 8 个扇区。 */
+function buildBackground(){
+  if(!view.w||!view.h) return;
+  var R=view.R,cx=view.cx,cy=view.cy;
+  if(!bgCanvas) bgCanvas=document.createElement("canvas");
+  bgCanvas.width=Math.round(view.w*view.dpr);
+  bgCanvas.height=Math.round(view.h*view.dpr);
+  var mainCtx=ctx2d;
+  ctx2d=bgCanvas.getContext("2d");
+  ctx2d.setTransform(view.dpr,0,0,view.dpr,0,0);
+  var LED=["#d96a9e","#d98a4a","#cbb65a","#5da87a","#4a9ec4","#8a76c4"];
+  ctx2d.save();
+  ctx2d.beginPath();ctx2d.ellipse(cx,cy+R*0.05,R+38,(R+38)*0.97,0,0,Math.PI*2);
+  ctx2d.fillStyle="rgba(20,27,61,.14)";ctx2d.fill();
+  var cab=ctx2d.createRadialGradient(cx-R*0.3,cy-R*0.35,R*0.2,cx,cy,R+38);
+  cab.addColorStop(0,"#ffffff");cab.addColorStop(0.78,"#f4f9ff");cab.addColorStop(1,"#dbeafe");
+  ctx2d.beginPath();ctx2d.arc(cx,cy,R+37,0,Math.PI*2);
+  ctx2d.fillStyle=cab;ctx2d.fill();
+  ctx2d.strokeStyle="rgba(255,255,255,.95)";ctx2d.lineWidth=3;ctx2d.stroke();
+  ctx2d.lineCap="butt";
+  for(var seg=0;seg<36;seg++){
+    var sa=seg*(Math.PI*2/36);
+    ctx2d.beginPath();
+    ctx2d.arc(cx,cy,R+24,sa+0.02,sa+(Math.PI*2/36)-0.02);
+    ctx2d.strokeStyle=LED[seg%6];
+    ctx2d.globalAlpha=0.51;
+    ctx2d.lineWidth=7;
+    ctx2d.stroke();
+  }
+  ctx2d.globalAlpha=1;
+  ctx2d.restore();
+  ctx2d.save();
+  ctx2d.beginPath();ctx2d.arc(cx,cy,R+15,0,Math.PI*2);ctx2d.clip();
+  var scr=ctx2d.createRadialGradient(cx,cy-R*0.35,R*0.1,cx,cy,R+15);
+  scr.addColorStop(0,"#232a52");scr.addColorStop(0.55,"#141b3d");scr.addColorStop(1,"#0a0f24");
+  ctx2d.fillStyle=scr;ctx2d.fillRect(cx-R-16,cy-R-16,(R+16)*2,(R+16)*2);
+  var glow1=ctx2d.createRadialGradient(cx-R*0.55,cy-R*0.6,0,cx-R*0.55,cy-R*0.6,R*0.85);
+  glow1.addColorStop(0,"rgba(255,45,149,.14)");glow1.addColorStop(1,"rgba(255,45,149,0)");
+  ctx2d.fillStyle=glow1;ctx2d.fillRect(cx-R-16,cy-R-16,(R+16)*2,(R+16)*2);
+  var glow2=ctx2d.createRadialGradient(cx+R*0.6,cy+R*0.55,0,cx+R*0.6,cy+R*0.55,R*0.9);
+  glow2.addColorStop(0,"rgba(0,180,255,.13)");glow2.addColorStop(1,"rgba(0,180,255,0)");
+  ctx2d.fillStyle=glow2;ctx2d.fillRect(cx-R-16,cy-R-16,(R+16)*2,(R+16)*2);
+  ctx2d.restore();
+  ctx2d.beginPath();ctx2d.arc(cx,cy,R+15,0,Math.PI*2);
+  ctx2d.strokeStyle="#ffffff";ctx2d.lineWidth=4;ctx2d.stroke();
+  ctx2d.beginPath();ctx2d.arc(cx,cy,R+18,0,Math.PI*2);
+  ctx2d.strokeStyle="rgba(94,200,255,.4)";ctx2d.lineWidth=2;ctx2d.stroke();
+  for(var lane=0;lane<8;lane++){
+    var a=laneAngle(lane);
+    ctx2d.beginPath();
+    ctx2d.moveTo(cx+Math.cos(a-Math.PI/8)*R*0.16,cy+Math.sin(a-Math.PI/8)*R*0.16);
+    ctx2d.lineTo(cx+Math.cos(a-Math.PI/8)*R,cy+Math.sin(a-Math.PI/8)*R);
+    ctx2d.strokeStyle="rgba(255,255,255,.13)";ctx2d.lineWidth=1.5;ctx2d.stroke();
+  }
+  [0.34,0.67].forEach(function(f){
+    ctx2d.beginPath();ctx2d.arc(cx,cy,R*f,0,Math.PI*2);
+    ctx2d.strokeStyle="rgba(255,255,255,.10)";ctx2d.lineWidth=1.4;ctx2d.stroke();
+  });
+  ctx2d=mainCtx;
+}
 
 function starPath(x,y,r,rot){
   ctx2d.beginPath();
@@ -14160,12 +14370,13 @@ function radiusAt(p){ return view.R*Math.pow(clamp(p,0,1.15),0.86); }
 
 /* 沿 Slide 轨迹描一段 [f0,f1]：原版折线/横穿直线采样，
    生成谱的圆弧走 arc。调用前已 beginPath 外的样式自理。 */
+var _tracePt={x:0,y:0,angle:0}, _trackPt={x:0,y:0,angle:0};
 function traceSlidePath(n,f0,f1){
   ctx2d.beginPath();
   if(n.path||n.cross){
-    var steps=Math.max(2,Math.round((f1-f0)*28));
+    var steps=Math.max(2,Math.round((f1-f0)*24));
     for(var i=0;i<=steps;i++){
-      var p=slidePointAt(n,f0+(f1-f0)*i/steps);
+      var p=slidePointAtInto(n,f0+(f1-f0)*i/steps,_tracePt);
       if(i===0) ctx2d.moveTo(p.x,p.y); else ctx2d.lineTo(p.x,p.y);
     }
   }else{
@@ -14251,17 +14462,17 @@ function drawFluff(x,y,r,fill,edge,lw){
 function museEachRing(x,y,r,grey){
   ctx2d.beginPath(); ctx2d.arc(x,y,r,0,Math.PI*2);
   ctx2d.strokeStyle=grey?"#94a3b8":"#ffe45e"; ctx2d.lineWidth=Math.max(3,r*0.16);
-  ctx2d.shadowColor=grey?"#94a3b8":"#ffbf00"; ctx2d.shadowBlur=grey?0:8; ctx2d.stroke();
-  ctx2d.shadowBlur=0;
+    ctx2d.stroke();
+  
 }
 function drawMuseTap(pos,size,n,now){
   var brk=n.type==="break";
   if(n.each) museEachRing(pos.x,pos.y,size*1.38);
   if(selSkin==="dango"){
     var edge=brk?"#ff7a1f":"#f08bb4";
-    ctx2d.shadowColor=brk?"#ff7a1f":"#f9a8c9"; ctx2d.shadowBlur=12;
+     
     drawFluff(pos.x,pos.y,size,brk?"#fff3d6":"#fffaf0",edge,Math.max(2.5,size*0.13));
-    ctx2d.shadowBlur=0;
+    
     ctx2d.beginPath(); ctx2d.arc(pos.x,pos.y,size*0.80,0,Math.PI*2);
     ctx2d.strokeStyle=brk?"rgba(255,122,31,.55)":"rgba(240,139,180,.5)";
     ctx2d.lineWidth=Math.max(2,size*0.09); ctx2d.stroke();
@@ -14291,10 +14502,10 @@ function drawMuseTap(pos,size,n,now){
     else{ g.addColorStop(0,"#7c3aed"); g.addColorStop(0.55,"#4c1d95"); g.addColorStop(1,"#1e1b4b"); }
     ctx2d.beginPath(); ctx2d.arc(pos.x,pos.y,size,0,Math.PI*2);
     ctx2d.fillStyle=g;
-    ctx2d.shadowColor=brk?"#ff7a1f":"#8b5cf6"; ctx2d.shadowBlur=14; ctx2d.fill();
+      ctx2d.fill();
     ctx2d.strokeStyle=brk?"#ffd166":"#fb923c";
     ctx2d.lineWidth=Math.max(3.5,size*0.20); ctx2d.stroke();
-    ctx2d.shadowBlur=0;
+    
     ctx2d.beginPath(); ctx2d.arc(pos.x,pos.y,size*0.78,0,Math.PI*2);
     ctx2d.strokeStyle="rgba(255,237,213,.55)";
     ctx2d.lineWidth=Math.max(1.8,size*0.07); ctx2d.stroke();
@@ -14335,8 +14546,8 @@ function drawMuseHold(n,hx,hy,tx,ty,wdt,holdActive,now,grey){
     ctx2d.fillStyle=grey?"#eef2f7":(brk?"#fff3d6":"#fffaf0");
     ctx2d.strokeStyle=grey?"#94a3b8":(brk?"#ff7a1f":"#f08bb4");
     ctx2d.lineWidth=Math.max(2.2,wid*0.07);
-    ctx2d.shadowColor=grey?"#94a3b8":(brk?"#ff7a1f":"#f9a8c9");
-    ctx2d.shadowBlur=grey?0:(holdActive?16:9);
+    
+    
     for(var i=0;i<=steps;i++){
       var fx=-L/2+L*i/steps;
       [-1,1].forEach(function(d){
@@ -14347,7 +14558,7 @@ function drawMuseHold(n,hx,hy,tx,ty,wdt,holdActive,now,grey){
     }
     capsule(L,wid*0.92);
     ctx2d.fillStyle=grey?"#eef2f7":(brk?"#fff3d6":"#fffaf0"); ctx2d.fill();
-    ctx2d.shadowBlur=0;
+    
     ctx2d.beginPath();
     ctx2d.moveTo(-L/2+wid*0.3,0); ctx2d.lineTo(L/2-wid*0.3,0);
     ctx2d.strokeStyle=grey?"rgba(100,116,139,.6)"
@@ -14368,12 +14579,12 @@ function drawMuseHold(n,hx,hy,tx,ty,wdt,holdActive,now,grey){
     else{ g.addColorStop(0,"#1e1b4b"); g.addColorStop(0.55,"#5b21b6"); g.addColorStop(1,"#c2410c"); }
     capsule(L,wid);
     ctx2d.fillStyle=g;
-    ctx2d.shadowColor=grey?"#64748b":(brk?"#ff7a1f":"#8b5cf6");
-    ctx2d.shadowBlur=grey?0:(holdActive?18:11);
+    
+    
     ctx2d.fill();
     ctx2d.strokeStyle=grey?"#94a3b8":(brk?"#ffd166":"#fb923c");
     ctx2d.lineWidth=Math.max(2.5,wid*0.09); ctx2d.stroke();
-    ctx2d.shadowBlur=0;
+    
     /* 条身星星（位置固定不闪烁乱跳） */
     var stars=Math.max(1,Math.round(L/(wid*0.95)));
     for(var k=0;k<stars;k++){
@@ -14424,11 +14635,15 @@ function drawMuseHold(n,hx,hy,tx,ty,wdt,holdActive,now,grey){
     ctx2d.beginPath();
     ctx2d.arc(hx,hy,hs*(1.45+0.18*Math.sin(now*11)),0,Math.PI*2);
     ctx2d.strokeStyle="rgba(255,255,255,.85)"; ctx2d.lineWidth=3;
-    ctx2d.shadowColor=selSkin==="dango"?"#f472b6":"#fb923c";
-    ctx2d.shadowBlur=10; ctx2d.stroke(); ctx2d.shadowBlur=0;
+    
+     ctx2d.stroke(); 
   }
 }
 function drawMuseStar(sp,starR,n,now){
+  ctx2d.beginPath();ctx2d.arc(sp.x,sp.y,starR*1.28,0,Math.PI*2);
+  ctx2d.fillStyle=n.brk?"rgba(255,140,40,.26)"
+    :(selSkin==="dango"?"rgba(244,114,182,.22)":"rgba(168,85,247,.24)");
+  ctx2d.fill();
   if(n.each) museEachRing(sp.x,sp.y,starR*1.42);
   if(selSkin==="dango"){
     starPath(sp.x,sp.y,starR,now*2.4);
@@ -14436,9 +14651,9 @@ function drawMuseStar(sp,starR,n,now){
     if(n.brk){ g.addColorStop(0,"#fff3d6"); g.addColorStop(0.55,"#ffb020"); g.addColorStop(1,"#ff7a1f"); }
     else{ g.addColorStop(0,"#fffaf0"); g.addColorStop(0.55,"#fbcfe8"); g.addColorStop(1,"#f472b6"); }
     ctx2d.fillStyle=g;
-    ctx2d.shadowColor=n.brk?"#ff7a1f":"#f472b6"; ctx2d.shadowBlur=13; ctx2d.fill();
+      ctx2d.fill();
     ctx2d.strokeStyle="#ffffff"; ctx2d.lineWidth=4; ctx2d.lineJoin="round"; ctx2d.stroke();
-    ctx2d.shadowBlur=0;
+    
     starPath(sp.x,sp.y,starR*0.44,now*2.4);
     ctx2d.fillStyle="#fffaf0"; ctx2d.fill();
     drawBow(sp.x+starR*0.55,sp.y-starR*0.72,starR*0.34,
@@ -14449,9 +14664,9 @@ function drawMuseStar(sp,starR,n,now){
     if(n.brk){ g2.addColorStop(0,"#ffedd5"); g2.addColorStop(0.5,"#f59e0b"); g2.addColorStop(1,"#dc2626"); }
     else{ g2.addColorStop(0,"#ede9fe"); g2.addColorStop(0.45,"#8b5cf6"); g2.addColorStop(1,"#ea580c"); }
     ctx2d.fillStyle=g2;
-    ctx2d.shadowColor=n.brk?"#ff7a1f":"#a855f7"; ctx2d.shadowBlur=15; ctx2d.fill();
+      ctx2d.fill();
     ctx2d.strokeStyle="#ffedd5"; ctx2d.lineWidth=3.5; ctx2d.lineJoin="round"; ctx2d.stroke();
-    ctx2d.shadowBlur=0;
+    
     drawMoon(sp.x-starR*0.06,sp.y,starR*0.40,"#fff7ed");
     drawSparkle(sp.x+starR*0.45,sp.y-starR*0.42,starR*0.24,"#fde68a",now*2);
   }
@@ -14472,16 +14687,16 @@ function drawMuseTouch(size2,tp,n,now){
   else ctx2d.rect(-size2,-size2,size2*2,size2*2);
   if(dango){
     ctx2d.fillStyle=brk?"rgba(255,243,214,.97)":"rgba(255,250,240,.97)";
-    ctx2d.shadowColor=brk?"#ff7a1f":"#f9a8c9"; ctx2d.shadowBlur=12; ctx2d.fill();
+      ctx2d.fill();
     ctx2d.strokeStyle=brk?"#ff7a1f":"#f08bb4"; ctx2d.lineWidth=4.5; ctx2d.stroke();
   }else{
     var g=ctx2d.createLinearGradient(0,-size2,0,size2);
     g.addColorStop(0,brk?"#92400e":"#4c1d95"); g.addColorStop(1,brk?"#7c2d12":"#1e1b4b");
     ctx2d.fillStyle=g;
-    ctx2d.shadowColor=brk?"#ff7a1f":"#8b5cf6"; ctx2d.shadowBlur=13; ctx2d.fill();
+      ctx2d.fill();
     ctx2d.strokeStyle=brk?"#ffd166":"#fb923c"; ctx2d.lineWidth=4.5; ctx2d.stroke();
   }
-  ctx2d.shadowBlur=0;
+  
   /* 四片三角向中心合拢（时机提示与原版一致） */
   ctx2d.fillStyle=dango?(brk?"rgba(255,154,61,.95)":"rgba(249,168,201,.92)")
                         :(brk?"rgba(245,158,11,.95)":"rgba(251,146,60,.92)");
@@ -14517,11 +14732,11 @@ function drawMuseTouchHold(n,rr,hp,prog2,now,grey){
   var brk=!!n.brk, dango=selSkin==="dango";
   var cx=view.cx, cy=view.cy;
   if(dango){
-    ctx2d.shadowColor=grey?"#94a3b8":(brk?"#ff7a1f":"#f9a8c9");
-    ctx2d.shadowBlur=grey?0:16;
+    
+    
     drawFluff(cx,cy,rr,grey?"#eef2f7":(brk?"#fff3d6":"#fffaf0"),
       grey?"#94a3b8":(brk?"#ff7a1f":"#f08bb4"),Math.max(3,rr*0.06));
-    ctx2d.shadowBlur=0;
+    
     ctx2d.fillStyle="#5b3a44";
     [-1,1].forEach(function(d){
       ctx2d.beginPath();
@@ -14551,11 +14766,11 @@ function drawMuseTouchHold(n,rr,hp,prog2,now,grey){
     }
     ctx2d.beginPath(); ctx2d.arc(cx,cy,rr,0,Math.PI*2);
     ctx2d.fillStyle=g;
-    ctx2d.shadowColor=grey?"#64748b":(brk?"#ff7a1f":"#8b5cf6");
-    ctx2d.shadowBlur=grey?0:18; ctx2d.fill();
+    
+     ctx2d.fill();
     ctx2d.strokeStyle=grey?"#94a3b8":(brk?"#ffd166":"#fb923c");
     ctx2d.lineWidth=5; ctx2d.stroke();
-    ctx2d.shadowBlur=0;
+    
     drawMoon(cx-rr*0.10,cy-rr*0.05,rr*0.46,grey?"#e2e8f0":"#ffedd5");
     drawSparkle(cx+rr*0.44,cy-rr*0.40,rr*0.24,grey?"#cbd5e1":"#fde68a",now*1.8);
     drawSparkle(cx+rr*0.34,cy+rr*0.40,rr*0.16,grey?"#e2e8f0":"#ffffff",-now*2.2);
@@ -14572,6 +14787,166 @@ function drawMuseTouchHold(n,rr,hp,prog2,now,grey){
   ctx2d.font="800 "+Math.max(11,view.R*0.045)+"px Orbitron,sans-serif";
   ctx2d.textAlign="center"; ctx2d.textBaseline="middle";
   ctx2d.fillText(brk?"BREAK":"HOLD",cx,cy+rr+view.R*0.07);
+}
+
+/* ---- Slide 轨迹预渲染 ----
+   轨迹底带/引导点/未点亮箭头/Wi-Fi 扇面底图是静态的，
+   每条星星第一次出现时画进离屏画布，之后每帧只贴图 +
+   画点亮段与已亮箭头。皮肤图加载完、尺寸/皮肤变化时
+   按 key 自动重渲染；同时缓存的轨迹封顶防内存涨。 */
+function slideTrackPoint(n,off,frac){
+  return n.wifi?wifiBranchPointInto(n,off,frac,_trackPt)
+               :slidePointAtInto(n,frac,_trackPt);
+}
+function traceSlideTrack(n,off,f0,f1){
+  if(!n.wifi){ traceSlidePath(n,f0,f1); return; }
+  ctx2d.beginPath();
+  var steps=Math.max(2,Math.round((f1-f0)*28));
+  for(var ti=0;ti<=steps;ti++){
+    var tp=wifiBranchPointInto(n,off,f0+(f1-f0)*ti/steps,_tracePt);
+    if(ti===0) ctx2d.moveTo(tp.x,tp.y); else ctx2d.lineTo(tp.x,tp.y);
+  }
+}
+function drawSlideArrow(n,off,ci,R,done,scaleK){
+  var cp=slideTrackPoint(n,off,ci/n.checkpoints);
+  var x=cp.x,y=cp.y,tang=cp.angle;
+  ctx2d.save();
+  ctx2d.translate(x,y);ctx2d.rotate(tang);
+  var as=R*(n.wifi?0.054:0.068)*(scaleK||1);
+  var arrowImg=skinImg(done?"arrow_each":(n.brk?"arrow_break":(n.each?"arrow_each":"arrow")));
+  if(arrowImg){ /* chevron 原图朝上，转到滑动方向 */
+    var aw=as*2.5, ah=aw*0.64;
+    ctx2d.rotate(Math.PI/2);
+    ctx2d.drawImage(arrowImg,-aw/2,-ah/2,aw,ah);
+    ctx2d.restore(); return;
+  }
+  ctx2d.beginPath();
+  ctx2d.moveTo(as,0);ctx2d.lineTo(-as*0.72,-as*0.85);ctx2d.lineTo(-as*0.72,as*0.85);ctx2d.closePath();
+  ctx2d.fillStyle=done?"#ffd60a":(n.brk?"#ff7a1f"
+    :(selSkin==="dango"?"#f472b6":selSkin==="dusk"?"#a855f7":"#00c8ff"));
+  ctx2d.fill();
+  ctx2d.strokeStyle="#ffffff";ctx2d.lineWidth=3;ctx2d.lineJoin="round";ctx2d.stroke();
+  ctx2d.restore();
+}
+function drawSlideTrackStatic(n,R){
+  var tracks=n.wifi?[-1,0,1]:[0];
+  ctx2d.lineCap="round";
+  var fanImg=n.wifi?skinImg(n.brk?"fan_break":(n.each?"fan_each":"fan")):null;
+  if(fanImg){ /* Wi-Fi 扇面底图（点亮部分每帧叠画） */
+    var fanSegs=(n.wifiSegs&&n.wifiSegs.length)?n.wifiSegs:[{from:n.lane,to:n.endLane}];
+    fanSegs.forEach(function(wseg){
+      var fs2=lanePos(wseg.from,R), fe2=lanePos(wseg.to,R);
+      var eL=lanePos((wseg.to-1+8)%8,R), eR=lanePos((wseg.to+1)%8,R);
+      var fanW=Math.hypot(eR.x-eL.x,eR.y-eL.y)*1.12/0.703;
+      var fanL=Math.hypot(fe2.x-fs2.x,fe2.y-fs2.y);
+      var fanAng=Math.atan2(fe2.y-fs2.y,fe2.x-fs2.x);
+      ctx2d.save();
+      ctx2d.translate(fs2.x,fs2.y);ctx2d.rotate(fanAng+Math.PI/2);
+      ctx2d.globalAlpha=0.45;
+      ctx2d.drawImage(fanImg,-fanW/2,-fanL,fanW,fanL);
+      ctx2d.restore();
+    });
+    return;
+  }
+  if(n.wifi){ /* 扇面淡填：手指覆盖这一片即算划过 */
+    var wsegs=(n.wifiSegs&&n.wifiSegs.length)?n.wifiSegs
+      :[{from:n.lane,to:n.endLane}];
+    wsegs.forEach(function(wseg){
+      var fs=lanePos(wseg.from,R);
+      ctx2d.beginPath();ctx2d.moveTo(fs.x,fs.y);
+      [-1,0,1].forEach(function(off){
+        var fe=lanePos((wseg.to+off+8)%8,R); ctx2d.lineTo(fe.x,fe.y);
+      });
+      ctx2d.closePath();
+      ctx2d.fillStyle=selSkin==="dango"?(n.brk?"rgba(255,122,31,.13)":"rgba(249,168,201,.14)")
+        :selSkin==="dusk"?(n.brk?"rgba(255,122,31,.13)":"rgba(139,92,246,.16)")
+        :(n.brk?"rgba(255,122,31,.10)":"rgba(0,170,240,.10)");
+      ctx2d.fill();
+    });
+  }
+  tracks.forEach(function(off){
+    traceSlideTrack(n,off,0,1);
+    ctx2d.strokeStyle=selSkin==="dango"?(n.brk?"rgba(255,122,31,.55)":"rgba(244,114,182,.5)")
+      :selSkin==="dusk"?(n.brk?"rgba(255,122,31,.55)":"rgba(124,58,237,.55)")
+      :(n.brk?"rgba(255,122,31,.55)":"rgba(0,170,240,.5)");
+    ctx2d.lineWidth=R*(selSkin==="modern"?0.055:(n.wifi?0.074:0.08));
+    ctx2d.stroke();
+  });
+  var guideImg=skinImg("guide_strip");
+  if(museSkin()){ /* 暮色皮肤：团子小点 / 星星铺轨迹 */
+    tracks.forEach(function(off){
+      for(var gf2=0.04;gf2<1;gf2+=0.055){
+        var gp2=slideTrackPoint(n,off,gf2);
+        var gx=gp2.x,gy=gp2.y;
+        if(selSkin==="dango"){
+          ctx2d.beginPath(); ctx2d.arc(gx,gy,R*0.020,0,Math.PI*2);
+          ctx2d.fillStyle=n.brk?"#ffd9a8":"#fffaf0"; ctx2d.fill();
+          ctx2d.strokeStyle=n.brk?"#ff7a1f":"#f08bb4"; ctx2d.lineWidth=1.6; ctx2d.stroke();
+        }else{
+          drawSparkle(gx,gy,R*0.026,n.brk?"#fde68a":"#ede9fe",gf2*9);
+        }
+      }
+    });
+  }else if(guideImg){ /* 皮肤模式：轨迹上铺引导光点 */
+    tracks.forEach(function(off){
+      for(var gf=0.04;gf<1;gf+=0.05){
+        var gp=slideTrackPoint(n,off,gf), gs=R*0.055;
+        ctx2d.drawImage(guideImg,gp.x-gs/2,gp.y-gs/2,gs,gs);
+      }
+    });
+  }else{
+    tracks.forEach(function(off){
+      traceSlideTrack(n,off,0,1);
+      ctx2d.strokeStyle="rgba(255,255,255,.85)";ctx2d.lineWidth=4;
+      ctx2d.setLineDash([14,11]);
+      ctx2d.stroke();
+    });
+    ctx2d.setLineDash([]);
+  }
+  /* 未点亮箭头（已亮的每帧叠画黄色版逐个点亮） */
+  tracks.forEach(function(off){
+    for(var ci=1;ci<=n.checkpoints;ci++)
+      drawSlideArrow(n,off,ci,R,false,1);
+  });
+}
+var _trackCacheNotes=[];
+function slideTrackCache(n,R){
+  var fanImg=n.wifi?skinImg(n.brk?"fan_break":(n.each?"fan_each":"fan")):null;
+  var key=[selSkin,Math.round(R),Math.round(view.cx),Math.round(view.cy),
+    view.dpr.toFixed(2),n.lane,n.endLane,n.delta||0,n.brk?1:0,n.each?1:0,
+    n.wifi?1:0,n.checkpoints,skinImg("guide_strip")?1:0,
+    skinImg("arrow")?1:0,fanImg?1:0,
+    n.path?n.path.length+":"+n.path[0][0].toFixed(2)+","+
+      n.path[Math.floor(n.path.length/2)][1].toFixed(2)+","+
+      n.path[n.path.length-1][0].toFixed(2):""].join("|");
+  if(n._trackCache&&n._trackCache.key===key) return n._trackCache;
+  var tracks=n.wifi?[-1,0,1]:[0];
+  var minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  tracks.forEach(function(off){
+    for(var f=0;f<=1.001;f+=0.04){
+      var tp=slideTrackPoint(n,off,Math.min(f,1));
+      if(tp.x<minX)minX=tp.x; if(tp.x>maxX)maxX=tp.x;
+      if(tp.y<minY)minY=tp.y; if(tp.y>maxY)maxY=tp.y;
+    }
+  });
+  var margin=R*(fanImg?0.45:0.17);
+  var x=Math.floor(minX-margin), y=Math.floor(minY-margin);
+  var w=Math.ceil(maxX-minX+margin*2), h=Math.ceil(maxY-minY+margin*2);
+  var c=document.createElement("canvas");
+  c.width=Math.max(1,Math.ceil(w*view.dpr));
+  c.height=Math.max(1,Math.ceil(h*view.dpr));
+  var mainCtx=ctx2d;
+  ctx2d=c.getContext("2d");
+  ctx2d.setTransform(view.dpr,0,0,view.dpr,-x*view.dpr,-y*view.dpr);
+  drawSlideTrackStatic(n,R);
+  ctx2d=mainCtx;
+  n._trackCache={key:key,canvas:c,x:x,y:y,w:w,h:h};
+  _trackCacheNotes.push(n);
+  if(_trackCacheNotes.length>14){
+    var old=_trackCacheNotes.shift();
+    if(old!==n) old._trackCache=null;
+  }
+  return n._trackCache;
 }
 function drawNote(n,now){
   var ap=approachTime();
@@ -14592,7 +14967,7 @@ function drawNote(n,now){
       if(n.each&&n.type==="break"){ /* 绝赞+双押：橙环本体 + 黄圈提示 */
         ctx2d.beginPath();ctx2d.arc(pos.x,pos.y,size*1.32,0,Math.PI*2);
         ctx2d.strokeStyle="#ffe45e";ctx2d.lineWidth=Math.max(3,size*0.22);
-        ctx2d.shadowColor="#ffbf00";ctx2d.shadowBlur=8;ctx2d.stroke();
+        ctx2d.stroke();
       }
       ctx2d.restore(); return;
     }
@@ -14600,24 +14975,24 @@ function drawNote(n,now){
     if(n.each){
       ctx2d.beginPath();ctx2d.arc(pos.x,pos.y,size*1.32,0,Math.PI*2);
       ctx2d.strokeStyle="#ffe45e";ctx2d.lineWidth=Math.max(3,size*0.22);
-      ctx2d.shadowColor="#ffbf00";ctx2d.shadowBlur=8;ctx2d.stroke();
+      ctx2d.stroke();
     }
     if(n.ex){ /* EX 音符：金色星形外框 */
       starPath(pos.x,pos.y,size*1.38,now*1.6);
       ctx2d.strokeStyle="#ffb020";ctx2d.lineWidth=Math.max(2.5,size*0.18);
-      ctx2d.shadowColor="#ffb020";ctx2d.shadowBlur=8;ctx2d.stroke();ctx2d.shadowBlur=0;
+      ctx2d.stroke();
     }
     ctx2d.beginPath();ctx2d.arc(pos.x,pos.y,size,0,Math.PI*2);
     if(n.type==="break"){
       ctx2d.fillStyle="rgba(255,243,214,.92)";ctx2d.fill();
       ctx2d.strokeStyle="#ff6a1f";ctx2d.lineWidth=Math.max(4,size*0.42);
-      ctx2d.shadowColor="#ff6a1f";ctx2d.shadowBlur=10;ctx2d.stroke();
+      ctx2d.stroke();
       ctx2d.beginPath();ctx2d.arc(pos.x,pos.y,size*0.42,0,Math.PI*2);
       ctx2d.fillStyle="#ffd166";ctx2d.fill();
     }else{
       ctx2d.fillStyle="rgba(255,255,255,.88)";ctx2d.fill();
       ctx2d.strokeStyle="#ff5db1";ctx2d.lineWidth=Math.max(4,size*0.4);
-      ctx2d.shadowColor="#ff2d95";ctx2d.shadowBlur=8;ctx2d.stroke();
+      ctx2d.stroke();
       ctx2d.beginPath();ctx2d.arc(pos.x,pos.y,size*0.3,0,Math.PI*2);
       ctx2d.fillStyle="#ff5db1";ctx2d.fill();
     }
@@ -14650,8 +15025,8 @@ function drawNote(n,now){
       ctx2d.beginPath();ctx2d.moveTo(tx,ty);ctx2d.lineTo(hx,hy);
       ctx2d.strokeStyle=(n.brk?"rgba(255,106,31,":"rgba(255,93,177,")+(0.30+0.12*Math.sin(now*11))+")";
       ctx2d.lineWidth=wdt*3.1;ctx2d.lineCap="round";
-      ctx2d.shadowColor=n.brk?"#ff6a1f":"#ff2d95";ctx2d.shadowBlur=16;ctx2d.stroke();
-      ctx2d.shadowBlur=0;
+      ctx2d.stroke();
+      
     }
     var holdSkinName=n.brk?(holdActive?"hold_break_active":"hold_break")
       :(n.each?(holdActive?"hold_each_active":"hold_each")
@@ -14680,15 +15055,15 @@ function drawNote(n,now){
       if(n.each&&n.brk){
         ctx2d.beginPath();ctx2d.arc(hx,hy,wdt*1.95,0,Math.PI*2);
         ctx2d.strokeStyle=grey?"#94a3b8":"#ffe45e";ctx2d.lineWidth=Math.max(3,wdt*0.32);
-        ctx2d.shadowColor=grey?"#94a3b8":"#ffbf00";
-        ctx2d.shadowBlur=grey?0:8;ctx2d.stroke();ctx2d.shadowBlur=0;
+        
+        ctx2d.stroke();
       }
       if(holdActive){
         ctx2d.beginPath();
         ctx2d.arc(hx,hy,wdt*(2.0+0.28*Math.sin(now*11)),0,Math.PI*2);
         ctx2d.strokeStyle="rgba(255,255,255,.85)";ctx2d.lineWidth=3;
-        ctx2d.shadowColor=n.brk?"#ff6a1f":"#ff5db1";ctx2d.shadowBlur=10;ctx2d.stroke();
-        ctx2d.shadowBlur=0;
+        ctx2d.stroke();
+        
       }
       ctx2d.restore(); return;
     }
@@ -14715,8 +15090,8 @@ function drawNote(n,now){
       grad.addColorStop(1,holdActive?"rgba(255,120,200,.98)":"rgba(255,45,149,.88)");
     }
     ctx2d.fillStyle=grad;
-    ctx2d.shadowColor=grey?"#94a3b8":(n.brk?"#ff6a1f":"#ff2d95");
-    ctx2d.shadowBlur=grey?0:(n.brk?13:8);
+    
+    
     ctx2d.fill();
     ctx2d.strokeStyle=grey?"#e2e8f0":"#ffffff";ctx2d.lineWidth=3;ctx2d.stroke();
     // 六边形头部
@@ -14737,15 +15112,15 @@ function drawNote(n,now){
       ctx2d.beginPath();
       ctx2d.arc(hx,hy,wdt*(2.0+0.28*Math.sin(now*11)),0,Math.PI*2);
       ctx2d.strokeStyle="rgba(255,255,255,.85)";ctx2d.lineWidth=3;
-      ctx2d.shadowColor=n.brk?"#ff6a1f":"#ff5db1";ctx2d.shadowBlur=10;ctx2d.stroke();
-      ctx2d.shadowBlur=0;
+      ctx2d.stroke();
+      
     }
     if(n.each){ // 同时处理黄圈
       ctx2d.beginPath();ctx2d.arc(hx,hy,wdt*1.95,0,Math.PI*2);
       ctx2d.strokeStyle=grey?"#94a3b8":"#ffe45e";ctx2d.lineWidth=Math.max(3,wdt*0.32);
-      ctx2d.shadowColor=grey?"#94a3b8":"#ffbf00";
-      ctx2d.shadowBlur=grey?0:8;ctx2d.stroke();
-      ctx2d.shadowBlur=0;
+      
+      ctx2d.stroke();
+      
     }
     // 尾部标记
     ctx2d.beginPath();ctx2d.arc(tx,ty,wdt*0.75,0,Math.PI*2);
@@ -14757,224 +15132,117 @@ function drawNote(n,now){
     if(p<0) return;
     var startA=laneAngle(n.lane), sweep=n.delta*Math.PI/4;
     var pulse=0.5+0.5*Math.sin(now*9);
-    /* 星星位置：手指在轨迹附近时沿轨迹跟手（最多到下一个
-       检查点），没跟上时按时间走；平滑过渡不跳变 */
+    /* 原版星星手感：星星头判定后停在起点等 wait，之后沿
+       轨迹按时间匀速滑动，不被手指拖慢、更不往回拖；手
+       划得比星星快、箭头提前点亮时，星星跟手追到已点亮
+       进度。追赶平滑按真实帧时间步算（exp 衰减），
+       30/60/120Hz 手感一致，且只进不退。 */
     var litFrac=n.checkpoints?n.checkpointsHit/n.checkpoints:0;
-    var starTarget=litFrac;
-    if(now>=slideStart(n)){
-      var timeProg=clamp((now-slideStart(n))/n.dur,0,1);
-      starTarget=Math.max(litFrac,timeProg);
-      if(n.state==="holding"&&n._fxAt&&performance.now()/1000-n._fxAt<0.3){
-        var fingerFrac;
-        var fingerWifi=n.wifi?wifiSegAt(n,clamp(litFrac,0,1)):null;
-        if(fingerWifi){
-          /* Wi-Fi：手指在扇面任意位置，按起点→终点轴线投影算进度，
-             三颗星一起跟手，不要求贴中间一条 */
-          var wA=lanePos(fingerWifi.from,R), wB=lanePos(fingerWifi.to,R);
-          var wvx=wB.x-wA.x, wvy=wB.y-wA.y;
-          var wLocal=((n._fxX-wA.x)*wvx+(n._fxY-wA.y)*wvy)/(wvx*wvx+wvy*wvy);
-          fingerFrac=fingerWifi.f0+clamp(wLocal,0,1)*(fingerWifi.f1-fingerWifi.f0);
-        }else if(n.path){
-          var bestD=1e18,bestI=0;
-          for(var pi=0;pi<n.path.length;pi++){
-            var pdx=view.cx+n.path[pi][0]*R-n._fxX,pdy=view.cy+n.path[pi][1]*R-n._fxY;
-            var pd=pdx*pdx+pdy*pdy;
-            if(pd<bestD){ bestD=pd; bestI=pi; }
-          }
-          fingerFrac=n.path.length>1?bestI/(n.path.length-1):0;
-        }else if(n.cross){
-          var sA=lanePos(n.lane,R), sB=lanePos(n.endLane,R);
-          var vx=sB.x-sA.x, vy=sB.y-sA.y;
-          fingerFrac=((n._fxX-sA.x)*vx+(n._fxY-sA.y)*vy)/(vx*vx+vy*vy);
-        }else{
-          var rel=Math.atan2(n._fxY-view.cy,n._fxX-view.cx)-startA;
-          while(rel>Math.PI)rel-=Math.PI*2;
-          while(rel<-Math.PI)rel+=Math.PI*2;
-          fingerFrac=sweep?rel/sweep:0;
-        }
-        var capFrac=Math.min(1,litFrac+(n.checkpoints?1/n.checkpoints:1));
-        starTarget=clamp(Math.max(litFrac,Math.min(fingerFrac,capFrac)),0,1);
-      }
+    var timeProg=now>=slideStart(n)?clamp((now-slideStart(n))/n.dur,0,1):0;
+    if(now<slideStart(n)||n._starFrac==null){
+      n._starFrac=Math.max(timeProg,litFrac);
+    }else{
+      var chase=Math.max(timeProg,litFrac);
+      n._starFrac+=(chase-n._starFrac)*(1-Math.exp(-frameDt*20));
+      if(n._starFrac<timeProg) n._starFrac=timeProg; /* 匀速下限，不落后于拍子 */
+      if(chase-n._starFrac<0.0015) n._starFrac=chase;
     }
-    if(n._starFrac==null||now<n.time) n._starFrac=starTarget;
-    else n._starFrac+=(starTarget-n._starFrac)*0.42;
     var starFrac=clamp(n._starFrac,0,1);
     ctx2d.save();
-    /* 轨迹：清楚的青色带 + 流动虚线指示方向。Wi-Fi 星星是
-       三条等宽轨迹（终点-1/终点/终点+1），每条都有自己的
-       虚线、箭头、终点标记，不是一条粗线加两条淡线。 */
+    /* 轨迹静态部分预渲染贴图（见 slideTrackCache），每帧
+       只叠画点亮段、已亮箭头与终点。Wi-Fi 星星三条轨迹
+       各自箭头/终点，扇面覆盖即算划过。 */
     var trailAlpha=clamp(p*4,0,1);
     if(trailAlpha>0){
       ctx2d.globalAlpha=trailAlpha;
       ctx2d.lineCap="round";
       var tracks=n.wifi?[-1,0,1]:[0];
-      var trackPoint=function(off,frac){
-        return n.wifi?wifiBranchPoint(n,off,frac):slidePointAt(n,frac);
-      };
-      var traceTrack=function(off,f0,f1){
-        if(!n.wifi){ traceSlidePath(n,f0,f1); return; }
-        ctx2d.beginPath();
-        var steps=Math.max(2,Math.round((f1-f0)*36));
-        for(var ti=0;ti<=steps;ti++){
-          var tp=trackPoint(off,f0+(f1-f0)*ti/steps);
-          if(ti===0) ctx2d.moveTo(tp.x,tp.y); else ctx2d.lineTo(tp.x,tp.y);
-        }
-      };
+      var tc=slideTrackCache(n,R);
+      ctx2d.drawImage(tc.canvas,tc.x,tc.y,tc.w,tc.h);
       var fanImg=n.wifi?skinImg(n.brk?"fan_break":(n.each?"fan_each":"fan")):null;
-      if(fanImg){ /* Wi-Fi 扇面：尖端在起点、宽口朝三个终点，划过的部分点亮 */
+      if(fanImg){ /* Wi-Fi 扇面划过的部分点亮 */
         var fanLit=Math.max(litFrac,starFrac);
         var fanSegs=(n.wifiSegs&&n.wifiSegs.length)?n.wifiSegs:[{from:n.lane,to:n.endLane}];
         fanSegs.forEach(function(wseg){
           var fs2=lanePos(wseg.from,R), fe2=lanePos(wseg.to,R);
           var eL=lanePos((wseg.to-1+8)%8,R), eR=lanePos((wseg.to+1)%8,R);
-          var fanW=Math.hypot(eR.x-eL.x,eR.y-eL.y)*1.12/0.703; /* 条纹只占图宽约七成 */
+          var fanW=Math.hypot(eR.x-eL.x,eR.y-eL.y)*1.12/0.703;
           var fanL=Math.hypot(fe2.x-fs2.x,fe2.y-fs2.y);
           var fanAng=Math.atan2(fe2.y-fs2.y,fe2.x-fs2.x);
           var segLit=clamp((fanLit-(wseg.f0||0))/(((wseg.f1!=null?wseg.f1:1)-(wseg.f0||0))||1),0,1);
+          if(segLit<=0) return;
           ctx2d.save();
           ctx2d.translate(fs2.x,fs2.y);ctx2d.rotate(fanAng+Math.PI/2);
-          ctx2d.globalAlpha=trailAlpha*0.45;
+          ctx2d.beginPath();ctx2d.rect(-fanW/2,-fanL*segLit,fanW,fanL*segLit);ctx2d.clip();
+          ctx2d.globalAlpha=trailAlpha;
           ctx2d.drawImage(fanImg,-fanW/2,-fanL,fanW,fanL);
-          if(segLit>0){
-            ctx2d.beginPath();ctx2d.rect(-fanW/2,-fanL*segLit,fanW,fanL*segLit);ctx2d.clip();
-            ctx2d.globalAlpha=trailAlpha;
-            ctx2d.drawImage(fanImg,-fanW/2,-fanL,fanW,fanL);
-          }
           ctx2d.restore();
-        });
-      }
-      if(n.wifi&&!fanImg){ /* 扇面淡填：手指覆盖这一片即算划过 */
-        var wsegs=(n.wifiSegs&&n.wifiSegs.length)?n.wifiSegs
-          :[{from:n.lane,to:n.endLane}];
-        wsegs.forEach(function(wseg){
-          var fs=lanePos(wseg.from,R);
-          ctx2d.beginPath();ctx2d.moveTo(fs.x,fs.y);
-          [-1,0,1].forEach(function(off){
-            var fe=lanePos((wseg.to+off+8)%8,R); ctx2d.lineTo(fe.x,fe.y);
-          });
-          ctx2d.closePath();
-          ctx2d.fillStyle=selSkin==="dango"?(n.brk?"rgba(255,122,31,.13)":"rgba(249,168,201,.14)")
-            :selSkin==="dusk"?(n.brk?"rgba(255,122,31,.13)":"rgba(139,92,246,.16)")
-            :(n.brk?"rgba(255,122,31,.10)":"rgba(0,170,240,.10)");
-          ctx2d.fill();
-        });
-      }
-      if(!fanImg){
-      tracks.forEach(function(off){
-        traceTrack(off,0,1);
-        ctx2d.strokeStyle=selSkin==="dango"?(n.brk?"rgba(255,122,31,.55)":"rgba(244,114,182,.5)")
-          :selSkin==="dusk"?(n.brk?"rgba(255,122,31,.55)":"rgba(124,58,237,.55)")
-          :(n.brk?"rgba(255,122,31,.55)":"rgba(0,170,240,.5)");
-        ctx2d.lineWidth=R*(selSkin==="modern"?0.055:(n.wifi?0.074:0.08));
-        ctx2d.stroke();
-      });
-      /* 已划过的轨迹逐段点亮发光：完成段亮青/金，当前段
-         跟着星星位置部分点亮；Wi-Fi 三条一起亮（扇面覆盖） */
-      var litEnd=Math.max(litFrac,starFrac);
-      tracks.forEach(function(off){
-        for(var si=1;si<=n.checkpoints;si++){
-          var sf0=(si-1)/n.checkpoints, sf1=Math.min(si/n.checkpoints,litEnd);
-          if(sf1<=sf0) continue;
-          var segDone=si<=n.checkpointsHit;
-          traceTrack(off,sf0,sf1);
-          ctx2d.strokeStyle=selSkin==="dango"
-            ?(segDone?(n.brk?"rgba(255,176,32,.95)":"rgba(236,72,153,.92)"):"rgba(251,207,232,.92)")
-            :selSkin==="dusk"
-            ?(segDone?(n.brk?"rgba(255,176,32,.95)":"rgba(251,146,60,.95)"):"rgba(196,181,253,.9)")
-            :(segDone?(n.brk?"rgba(255,176,32,.95)":"rgba(34,211,238,.95)"):"rgba(165,243,252,.9)");
-          ctx2d.lineWidth=R*(n.wifi?0.088:0.096);
-          ctx2d.shadowColor=selSkin==="dango"?(segDone?(n.brk?"#ffb020":"#ec4899"):"#fbcfe8")
-            :selSkin==="dusk"?(segDone?(n.brk?"#ffb020":"#fb923c"):"#c4b5fd")
-            :(segDone?(n.brk?"#ffb020":"#22d3ee"):"#a5f3fc");
-          ctx2d.shadowBlur=13;
-          ctx2d.stroke();
-        }
-      });
-      ctx2d.shadowBlur=0;
-      var guideImg=skinImg("guide_strip");
-      if(museSkin()){ /* 暮色皮肤：团子小点 / 星星铺轨迹 */
-        tracks.forEach(function(off){
-          for(var gf2=0.04;gf2<1;gf2+=0.055){
-            var gp2=trackPoint(off,gf2);
-            if(selSkin==="dango"){
-              ctx2d.beginPath(); ctx2d.arc(gp2.x,gp2.y,R*0.020,0,Math.PI*2);
-              ctx2d.fillStyle=n.brk?"#ffd9a8":"#fffaf0"; ctx2d.fill();
-              ctx2d.strokeStyle=n.brk?"#ff7a1f":"#f08bb4"; ctx2d.lineWidth=1.6; ctx2d.stroke();
-            }else{
-              drawSparkle(gp2.x,gp2.y,R*0.026,n.brk?"#fde68a":"#ede9fe",gf2*9+now*1.5);
-            }
-          }
-        });
-      }else if(guideImg){ /* 皮肤模式：轨迹上铺引导光点代替流动虚线 */
-        tracks.forEach(function(off){
-          for(var gf=0.04;gf<1;gf+=0.045){
-            var gp=trackPoint(off,gf), gs=R*0.055;
-            ctx2d.drawImage(guideImg,gp.x-gs/2,gp.y-gs/2,gs,gs);
-          }
         });
       }else{
+        /* 已划过轨迹点亮：完成段亮色、星星当前段浅色，
+           发光用宽半透明衬底代替阴影模糊 */
+        var litGlow=selSkin==="dango"?(n.brk?"rgba(255,176,32,.35)":"rgba(236,72,153,.32)")
+          :selSkin==="dusk"?(n.brk?"rgba(255,176,32,.35)":"rgba(251,146,60,.32)")
+          :(n.brk?"rgba(255,176,32,.35)":"rgba(34,211,238,.32)");
+        var litDone=selSkin==="dango"?(n.brk?"rgba(255,176,32,.95)":"rgba(236,72,153,.92)")
+          :selSkin==="dusk"?(n.brk?"rgba(255,176,32,.95)":"rgba(251,146,60,.95)")
+          :(n.brk?"rgba(255,176,32,.95)":"rgba(34,211,238,.95)");
+        var litCur=selSkin==="dango"?"rgba(251,207,232,.92)"
+          :selSkin==="dusk"?"rgba(196,181,253,.9)":"rgba(165,243,252,.9)";
         tracks.forEach(function(off){
-          traceTrack(off,0,1);
-          ctx2d.strokeStyle="#ffffff";ctx2d.lineWidth=4;
-          ctx2d.setLineDash([14,11]);
-          ctx2d.lineDashOffset=(n.delta>0?-1:1)*now*90;
-          ctx2d.stroke();
-        });
-        ctx2d.setLineDash([]);
-      }
-      // 箭头标记（大、带白边，已滑过变黄；Wi-Fi 每条都有，略小防挤）
-      tracks.forEach(function(off){
-        for(var ci=1;ci<=n.checkpoints;ci++){
-          var frac=ci/n.checkpoints;
-          var done=ci<=n.checkpointsHit;
-          var cp=trackPoint(off,frac);
-          var tang=cp.angle;
-          ctx2d.save();
-          ctx2d.translate(cp.x,cp.y);ctx2d.rotate(tang);
-          var as=R*(n.wifi?0.054:0.068);
-          if(done&&ci===n._lastCpIdx&&n._lastCpAt)
-            as*=1+0.6*Math.max(0,1-(performance.now()/1000-n._lastCpAt)/0.28);
-          var arrowImg=skinImg(done?"arrow_each":(n.brk?"arrow_break":(n.each?"arrow_each":"arrow")));
-          if(arrowImg){ /* chevron 原图朝上，转到滑动方向 */
-            var aw=as*2.5, ah=aw*0.64;
-            ctx2d.rotate(Math.PI/2);
-            ctx2d.drawImage(arrowImg,-aw/2,-ah/2,aw,ah);
-            ctx2d.restore(); continue;
+          if(litFrac>0){
+            traceSlideTrack(n,off,0,litFrac);
+            ctx2d.strokeStyle=litGlow;ctx2d.lineWidth=R*0.145;ctx2d.stroke();
+            traceSlideTrack(n,off,0,litFrac);
+            ctx2d.strokeStyle=litDone;ctx2d.lineWidth=R*(n.wifi?0.088:0.096);ctx2d.stroke();
           }
-          ctx2d.beginPath();
-          ctx2d.moveTo(as,0);ctx2d.lineTo(-as*0.72,-as*0.85);ctx2d.lineTo(-as*0.72,as*0.85);ctx2d.closePath();
-          ctx2d.fillStyle=done?"#ffd60a":(n.brk?"#ff7a1f"
-            :(selSkin==="dango"?"#f472b6":selSkin==="dusk"?"#a855f7":"#00c8ff"));
-          ctx2d.shadowColor=done?"#ffb300":(n.brk?"#ff6a1f"
-            :(selSkin==="dango"?"#ec4899":selSkin==="dusk"?"#7c3aed":"#00c8ff"));ctx2d.shadowBlur=8;
-          ctx2d.fill();
-          ctx2d.strokeStyle="#ffffff";ctx2d.lineWidth=3;ctx2d.lineJoin="round";ctx2d.stroke();
-          ctx2d.restore();
-        }
-      });
+          if(starFrac>litFrac){
+            traceSlideTrack(n,off,litFrac,starFrac);
+            ctx2d.strokeStyle=litCur;ctx2d.lineWidth=R*(n.wifi?0.088:0.096);ctx2d.stroke();
+          }
+        });
+        /* 箭头逐个点亮：已亮变黄（刚亮的弹一下），下一个
+           待亮箭头在滑动期间呼吸放大，提示手往哪划 */
+        tracks.forEach(function(off){
+          for(var ci=1;ci<=n.checkpointsHit;ci++){
+            var popK=1;
+            if(ci===n._lastCpIdx&&n._lastCpAt)
+              popK=1+0.6*Math.max(0,1-(performance.now()/1000-n._lastCpAt)/0.28);
+            drawSlideArrow(n,off,ci,R,true,popK);
+          }
+          if(n.state==="holding"&&now>=slideStart(n)
+             &&n.checkpointsHit<n.checkpoints)
+            drawSlideArrow(n,off,n.checkpointsHit+1,R,false,1+0.16*pulse);
+        });
       }
       // 终点标记：脉冲双圈 + 中心点（Wi-Fi 三个终点各一个）
       var endReady=n.checkpointsHit>=n.checkpoints;
       tracks.forEach(function(off){
-        var endP=trackPoint(off,1);
+        var endP=slideTrackPoint(n,off,1);
+        var ex=endP.x,ey=endP.y;
         var endR=n.wifi?0.064:0.082;
-        ctx2d.beginPath();ctx2d.arc(endP.x,endP.y,R*(endR+pulse*(endReady?0.035:0.018)),0,Math.PI*2);
+        var er=R*(endR+pulse*(endReady?0.035:0.018));
+        ctx2d.beginPath();ctx2d.arc(ex,ey,er*1.45,0,Math.PI*2);
+        ctx2d.fillStyle=endReady?"rgba(255,176,32,.30)"
+          :(n.brk?"rgba(255,106,31,.22)"
+          :(selSkin==="dango"?"rgba(244,114,182,.20)"
+          :selSkin==="dusk"?"rgba(168,85,247,.22)":"rgba(0,200,255,.20)"));
+        ctx2d.fill();
+        ctx2d.beginPath();ctx2d.arc(ex,ey,er,0,Math.PI*2);
         ctx2d.fillStyle=endReady?"rgba(255,243,196,.97)"
           :(selSkin==="dango"?"rgba(255,250,240,.96)":selSkin==="dusk"?"rgba(46,16,101,.94)":"rgba(255,255,255,.92)");ctx2d.fill();
         ctx2d.strokeStyle=endReady?"#ffb020":(n.brk?"#f04438"
           :(selSkin==="dango"?"#ec4899":selSkin==="dusk"?"#fb923c":"#0090e8"));ctx2d.lineWidth=5;
-        ctx2d.shadowColor=endReady?"#ffb020":(n.brk?"#ff6a1f"
-          :(selSkin==="dango"?"#f472b6":selSkin==="dusk"?"#a855f7":"#00c8ff"));ctx2d.shadowBlur=endReady?18:10;ctx2d.stroke();
+        ctx2d.stroke();
         if(museSkin()&&!endReady){
-          if(selSkin==="dango") drawBow(endP.x,endP.y-R*0.01,R*(n.wifi?0.030:0.038),
+          if(selSkin==="dango") drawBow(ex,ey-R*0.01,R*(n.wifi?0.030:0.038),
             n.brk?"#ff9a3d":"#f472b6",n.brk?"#ea580c":"#db2777");
-          else drawMoon(endP.x-R*0.008,endP.y,R*(n.wifi?0.034:0.042),"#ffedd5");
+          else drawMoon(ex-R*0.008,ey,R*(n.wifi?0.034:0.042),"#ffedd5");
         }else{
-          ctx2d.beginPath();ctx2d.arc(endP.x,endP.y,R*(n.wifi?0.032:0.04),0,Math.PI*2);
+          ctx2d.beginPath();ctx2d.arc(ex,ey,R*(n.wifi?0.032:0.04),0,Math.PI*2);
           ctx2d.fillStyle=endReady?"#ffb020":(n.brk?"#ff7a1f":"#00c8ff");ctx2d.fill();
         }
       });
-      ctx2d.shadowBlur=0;
     }
     // 星星头部：加大加亮，亮青发光 + 白色核心；到达前飞出，之后沿弧高亮移动
     var starPos, starR=R*0.125;
@@ -15011,8 +15279,8 @@ function drawNote(n,now){
       if(n.each&&!(skinImg("star_each")&&!n.brk)){ // 与另一音符同时处理：黄圈提示（无虚线）
         ctx2d.beginPath();ctx2d.arc(sp.x,sp.y,starR*1.42,0,Math.PI*2);
         ctx2d.strokeStyle="#ffe45e";ctx2d.lineWidth=Math.max(3,starR*0.2);
-        ctx2d.shadowColor="#ffbf00";ctx2d.shadowBlur=8;ctx2d.stroke();
-        ctx2d.shadowBlur=0;
+        ctx2d.stroke();
+        
       }
       var starImg=skinImg(n.brk?"star_break":(n.each?"star_each":"star"));
       if(starImg){
@@ -15027,7 +15295,7 @@ function drawNote(n,now){
       // 光晕底
       ctx2d.beginPath();ctx2d.arc(sp.x,sp.y,starR*1.28,0,Math.PI*2);
       ctx2d.fillStyle=n.brk?"rgba(255,140,40,.28)":"rgba(0,220,255,.22)";
-      ctx2d.shadowColor=n.brk?"#ff8a00":"#00d5ff";ctx2d.shadowBlur=10;
+      
       ctx2d.fill();
       // 星体
       starPath(sp.x,sp.y,starR,now*2.4);
@@ -15038,13 +15306,13 @@ function drawNote(n,now){
         sg.addColorStop(0,"#bffcff");sg.addColorStop(0.45,"#22d3ee");sg.addColorStop(1,"#0090e8");
       }
       ctx2d.fillStyle=sg;
-      ctx2d.shadowColor=n.brk?"#ff8a00":"#00d5ff";ctx2d.shadowBlur=10;
+      
       ctx2d.fill();
       ctx2d.strokeStyle="#ffffff";ctx2d.lineWidth=4.5;ctx2d.lineJoin="round";ctx2d.stroke();
       ctx2d.strokeStyle=n.brk?"rgba(160,30,20,.9)":"rgba(3,105,161,.85)";ctx2d.lineWidth=1.8;ctx2d.stroke();
       // 白色核心小星
       starPath(sp.x,sp.y,starR*0.46,now*2.4);
-      ctx2d.fillStyle="#ffffff";ctx2d.shadowBlur=6;ctx2d.fill();
+      ctx2d.fillStyle="#ffffff";ctx2d.fill();
     });
     ctx2d.restore();
   }
@@ -15083,15 +15351,15 @@ function drawNote(n,now){
     if(n.brk){ /* 绝赞 Touch 外圈金色光环 */
       ctx2d.beginPath();ctx2d.rect(-size2*1.22,-size2*1.22,size2*2.44,size2*2.44);
       ctx2d.strokeStyle="rgba(255,214,10,.9)";ctx2d.lineWidth=3;
-      ctx2d.shadowColor="#ffb020";ctx2d.shadowBlur=12;ctx2d.stroke();
-      ctx2d.shadowBlur=0;
+      ctx2d.stroke();
+      
     }
     // 方块框
     ctx2d.beginPath();ctx2d.rect(-size2,-size2,size2*2,size2*2);
     ctx2d.fillStyle=n.brk?"rgba(255,243,214,.96)":"rgba(255,255,255,.92)";ctx2d.fill();
     ctx2d.strokeStyle=n.brk?"#f04438":(n.each?"#ff8a00":"#f5c400");
     ctx2d.lineWidth=n.brk?6:(n.each?5:4);
-    ctx2d.shadowColor=n.brk?"#ff6a1f":"#f5c400";ctx2d.shadowBlur=n.brk?13:8;ctx2d.stroke();
+    ctx2d.stroke();
     // 快门：四片三角向中心合拢
     var close=clamp(tp,0,1);
     var gap=size2*(1-close);
@@ -15170,9 +15438,9 @@ function drawNote(n,now){
     ctx2d.fill();
     ctx2d.strokeStyle=thGrey?"#94a3b8":(n.brk?"#f04438":"#00c8ff");
     ctx2d.lineWidth=n.brk?6:4;
-    ctx2d.shadowColor=thGrey?"#94a3b8":(n.brk?"#ff6a1f":"#00c8ff");
-    ctx2d.shadowBlur=thGrey?0:(n.brk?15:10);ctx2d.stroke();
-    ctx2d.shadowBlur=0;
+    
+    ctx2d.stroke();
+    
     // 进度弧
     if(thStarted){
       ctx2d.beginPath();
@@ -15193,6 +15461,10 @@ function drawNote(n,now){
   }
 }
 
+var BTN_COLORS=["#d63384","#e07b24","#c9a227","#2f9e5f","#1d8fc4","#7c5cc4","#d63384","#1da88a"];
+var RING_SPEC={cp:[0.30,0.075,3],head:[0.36,0.13,3.5],hit:[0.44,0.19,4.5],
+  touch:[0.58,0.21,3.5],break:[0.56,0.28,5.5],slideEnd:[0.62,0.31,5.5],
+  flash:[0.30,0.17,0],miss:[0.55,0.13,3]};
 function draw(nowMs){
   /* 特效时间戳都来自 performance.now，这里也用同一时钟：
      部分 WebView 的 rAF 时间戳与 performance.now 有偏差，
@@ -15207,73 +15479,27 @@ function draw(nowMs){
   if(state==="playing"&&now>0) beatPhase=1-((now/curBeat)%1);
   else beatPhase=0.5+0.5*Math.sin(tReal*2.4);
 
-  // 白色机台边框 + 彩色分段灯带
-  var LED=["#d96a9e","#d98a4a","#cbb65a","#5da87a","#4a9ec4","#8a76c4"];
-  ctx2d.save();
-  ctx2d.beginPath();ctx2d.ellipse(cx,cy+R*0.05,R+38,(R+38)*0.97,0,0,Math.PI*2);
-  ctx2d.fillStyle="rgba(20,27,61,.14)";ctx2d.fill();
-  var cab=ctx2d.createRadialGradient(cx-R*0.3,cy-R*0.35,R*0.2,cx,cy,R+38);
-  cab.addColorStop(0,"#ffffff");cab.addColorStop(0.78,"#f4f9ff");cab.addColorStop(1,"#dbeafe");
-  ctx2d.beginPath();ctx2d.arc(cx,cy,R+37,0,Math.PI*2);
-  ctx2d.fillStyle=cab;ctx2d.fill();
-  ctx2d.strokeStyle="rgba(255,255,255,.95)";ctx2d.lineWidth=3;ctx2d.stroke();
-  // 分段灯带（静态、低饱和，不抢音符）
-  ctx2d.lineCap="butt";
-  for(var seg=0;seg<36;seg++){
-    var sa=seg*(Math.PI*2/36);
-    ctx2d.beginPath();
-    ctx2d.arc(cx,cy,R+24,sa+0.02,sa+(Math.PI*2/36)-0.02);
-    ctx2d.strokeStyle=LED[seg%6];
-    ctx2d.globalAlpha=0.42+beatPhase*0.18;
-    ctx2d.lineWidth=7;
-    ctx2d.stroke();
+  // 静态背景（预渲染）+ 灯带节拍呼吸一圈
+  if(bgCanvas) ctx2d.drawImage(bgCanvas,0,0,view.w,view.h);
+  if(beatPhase>0.02){
+    ctx2d.beginPath();ctx2d.arc(cx,cy,R+24,0,Math.PI*2);
+    ctx2d.strokeStyle="rgba(255,255,255,"+(beatPhase*0.13)+")";
+    ctx2d.lineWidth=7;ctx2d.stroke();
   }
-  ctx2d.globalAlpha=1;ctx2d.shadowBlur=0;
-  ctx2d.restore();
-
-  // 圆形屏底：深色纯净底，衬托音符和判定
-  ctx2d.save();
-  ctx2d.beginPath();ctx2d.arc(cx,cy,R+15,0,Math.PI*2);ctx2d.clip();
-  var scr=ctx2d.createRadialGradient(cx,cy-R*0.35,R*0.1,cx,cy,R+15);
-  scr.addColorStop(0,"#232a52");scr.addColorStop(0.55,"#141b3d");scr.addColorStop(1,"#0a0f24");
-  ctx2d.fillStyle=scr;ctx2d.fillRect(cx-R-16,cy-R-16,(R+16)*2,(R+16)*2);
-  // 歌曲画面感：两团极淡的粉/青光晕 + 底部暗角，不抢音符
-  var glow1=ctx2d.createRadialGradient(cx-R*0.55,cy-R*0.6,0,cx-R*0.55,cy-R*0.6,R*0.85);
-  glow1.addColorStop(0,"rgba(255,45,149,.14)");glow1.addColorStop(1,"rgba(255,45,149,0)");
-  ctx2d.fillStyle=glow1;ctx2d.fillRect(cx-R-16,cy-R-16,(R+16)*2,(R+16)*2);
-  var glow2=ctx2d.createRadialGradient(cx+R*0.6,cy+R*0.55,0,cx+R*0.6,cy+R*0.55,R*0.9);
-  glow2.addColorStop(0,"rgba(0,180,255,.13)");glow2.addColorStop(1,"rgba(0,180,255,0)");
-  ctx2d.fillStyle=glow2;ctx2d.fillRect(cx-R-16,cy-R-16,(R+16)*2,(R+16)*2);
-  ctx2d.restore();
-  // 屏边描边
-  ctx2d.beginPath();ctx2d.arc(cx,cy,R+15,0,Math.PI*2);
-  ctx2d.strokeStyle="#ffffff";ctx2d.lineWidth=4;ctx2d.stroke();
-  ctx2d.beginPath();ctx2d.arc(cx,cy,R+18,0,Math.PI*2);
-  ctx2d.strokeStyle="rgba(94,200,255,.4)";ctx2d.lineWidth=2;ctx2d.stroke();
-
-  // 方向扇区 + 按压高亮
+  // 方向扇区按压高亮（只画真亮起的扇区）
   for(var lane=0;lane<8;lane++){
-    var a=laneAngle(lane);
     var flash=clamp(1-(tReal-laneFlash[lane])/0.28,0,1);
     var pressed=(state==="playing"&&lanePressed(lane))?1:0;
     var alpha=flash*0.22+pressed*0.12;
+    if(alpha<=0.01) continue;
+    var a=laneAngle(lane);
     ctx2d.beginPath();
     ctx2d.moveTo(cx,cy);
     ctx2d.arc(cx,cy,R,a-Math.PI/8,a+Math.PI/8);
     ctx2d.closePath();
     ctx2d.fillStyle="rgba(255,255,255,"+alpha+")";
     ctx2d.fill();
-    // 分隔线
-    ctx2d.beginPath();
-    ctx2d.moveTo(cx+Math.cos(a-Math.PI/8)*R*0.16,cy+Math.sin(a-Math.PI/8)*R*0.16);
-    ctx2d.lineTo(cx+Math.cos(a-Math.PI/8)*R,cy+Math.sin(a-Math.PI/8)*R);
-    ctx2d.strokeStyle="rgba(255,255,255,.13)";ctx2d.lineWidth=1.5;ctx2d.stroke();
   }
-  // 内圈参考环
-  [0.34,0.67].forEach(function(f){
-    ctx2d.beginPath();ctx2d.arc(cx,cy,R*f,0,Math.PI*2);
-    ctx2d.strokeStyle="rgba(255,255,255,.10)";ctx2d.lineWidth=1.4;ctx2d.stroke();
-  });
 
   // 达成率：圆心上方居中粉色数字；连击：圆心下方（原版信息层级）
   if(state==="playing"||state==="paused"){
@@ -15282,7 +15508,11 @@ function draw(nowMs){
     ctx2d.lineJoin="round";
     var achFont=Math.max(15,R*0.105);
     ctx2d.font="800 "+achFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
-    var achText=achievement().toFixed(4)+"%";
+    if(draw._achEarned!==earned||draw._achCp!==cpWeight||draw._achMax!==chartMax){
+      draw._achEarned=earned; draw._achCp=cpWeight; draw._achMax=chartMax;
+      draw._achText=achievement().toFixed(4)+"%";
+    }
+    var achText=draw._achText;
     ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=achFont*0.22;
     ctx2d.strokeText(achText,cx,cy-R*0.52);
     ctx2d.fillStyle="#ff7ac0";
@@ -15307,14 +15537,16 @@ function draw(nowMs){
     ctx2d.restore();
   }
 
-  // 音符（先画远的）
+  // 音符（先画远的）：只扫活动窗口，不再每帧 filter+sort 全谱
+  var visEnd=0;
   if(state==="playing"||state==="paused"){
-    var apNow=approachTime();
-    var visible=chart.filter(function(n){
-      return n.state!=="done"&&n.time-now<apNow+0.6&&noteEnd(n)>now-0.4;
-    });
-    visible.sort(function(a,b){return b.time-a.time;});
-    visible.forEach(function(n){ if(n.type!=="slide") drawNote(n,now); });
+    advanceChartStart(now);
+    visEnd=chartUpperIdx(now+approachTime()+0.6);
+    for(var vi=visEnd-1;vi>=chartStartIdx;vi--){
+      var vn=chart[vi];
+      if(vn.type!=="slide"&&vn.state!=="done"&&noteEnd(vn)>now-0.4)
+        drawNote(vn,now);
+    }
   }
 
   // 中心圆盘：小而安静，圆心留空给判定
@@ -15338,7 +15570,6 @@ function draw(nowMs){
   ctx2d.restore();
 
   // 8 个外圈按钮（白色按钮 + 彩色边框，压中变色发光）
-  var BTN=["#d63384","#e07b24","#c9a227","#2f9e5f","#1d8fc4","#7c5cc4","#d63384","#1da88a"];
   for(var b=0;b<8;b++){
     var ba=laneAngle(b);
     var bFlash=clamp(1-(tReal-laneFlash[b])/0.28,0,1);
@@ -15351,14 +15582,21 @@ function draw(nowMs){
     ctx2d.beginPath();
     if(ctx2d.roundRect) ctx2d.roundRect(-bw/2,-bh/2,bw,bh,9); else ctx2d.rect(-bw/2,-bh/2,bw,bh);
     var lit=pressK;
-    ctx2d.fillStyle=lit>0.05?BTN[b]:"#ffffff";
-    ctx2d.shadowColor=BTN[b];
-    ctx2d.shadowBlur=lit>0.05?14:0;
+    if(lit>0.05){ /* 发光衬底 */
+      ctx2d.beginPath();
+      if(ctx2d.roundRect) ctx2d.roundRect(-bw/2-5,-bh/2-5,bw+10,bh+10,12);
+      else ctx2d.rect(-bw/2-5,-bh/2-5,bw+10,bh+10);
+      ctx2d.globalAlpha=0.30*lit;ctx2d.fillStyle=BTN_COLORS[b];ctx2d.fill();
+      ctx2d.globalAlpha=1;
+      ctx2d.beginPath();
+      if(ctx2d.roundRect) ctx2d.roundRect(-bw/2,-bh/2,bw,bh,9); else ctx2d.rect(-bw/2,-bh/2,bw,bh);
+    }
+    ctx2d.fillStyle=lit>0.05?BTN_COLORS[b]:"#ffffff";
     ctx2d.fill();
-    ctx2d.strokeStyle=BTN[b];
+    ctx2d.strokeStyle=BTN_COLORS[b];
     ctx2d.lineWidth=3.5;ctx2d.stroke();
     ctx2d.rotate(-(ba+Math.PI/2));
-    ctx2d.fillStyle=lit>0.05?"#ffffff":BTN[b];
+    ctx2d.fillStyle=lit>0.05?"#ffffff":BTN_COLORS[b];
     if(showKeyLabels){
       ctx2d.font="800 13px 'M PLUS Rounded 1c',Orbitron,sans-serif";
       ctx2d.textAlign="center";ctx2d.textBaseline="middle";
@@ -15372,20 +15610,19 @@ function draw(nowMs){
 
   // SLIDE 星星 + 轨迹：最上层，不被音符/光效/达成率盖住
   if(state==="playing"||state==="paused"){
-    chart.forEach(function(n){
-      if(n.type==="slide"&&n.state!=="done") drawNote(n,now);
-    });
+    for(var si2=chartStartIdx;si2<visEnd;si2++){
+      var sn2=chart[si2];
+      if(sn2.type==="slide"&&sn2.state!=="done"&&noteEnd(sn2)>now-0.4)
+        drawNote(sn2,now);
+    }
   }
 
   // 命中光圈（按类型分级：检查点小闪/普通扩散/水波纹/
   // BREAK 大圈/星星终点大圈/闪光盘/MISS 灰色下沉）
-  var RING_SPEC={cp:[0.30,0.075,3],head:[0.36,0.13,3.5],hit:[0.44,0.19,4.5],
-    touch:[0.58,0.21,3.5],break:[0.56,0.28,5.5],slideEnd:[0.62,0.31,5.5],
-    flash:[0.30,0.17,0],miss:[0.55,0.13,3]};
-  hitRings=hitRings.filter(function(h){
-    var spec=RING_SPEC[h.kind]||RING_SPEC.hit;
-    return tReal-h.t<spec[0];
-  });
+  for(var hi=hitRings.length-1;hi>=0;hi--){
+    var hspec=RING_SPEC[hitRings[hi].kind]||RING_SPEC.hit;
+    if(tReal-hitRings[hi].t>=hspec[0]) hitRings.splice(hi,1);
+  }
   hitRings.forEach(function(h){
     var age=tReal-h.t;
     if(age<0) return; /* 延迟的第二/三层光圈还没到 */
@@ -15403,14 +15640,15 @@ function draw(nowMs){
       ctx2d.strokeStyle=h.color||(h.grade==="cp"?"#ffe45e":(h.grade==="miss"?"#94a3b8":"#ff8ac2"));
       ctx2d.lineWidth=spec[2]*(1-k)+1;
       if(h.kind==="break"||h.kind==="slideEnd"){
-        ctx2d.shadowColor=ctx2d.strokeStyle;ctx2d.shadowBlur=12;
+        
       }
       ctx2d.stroke();
     }
     ctx2d.restore();
   });
   // 粒子（圆点/星屑，重力与旋转各自带）
-  particles=particles.filter(function(p){return tReal-p.t<p.life;});
+  for(var ppi=particles.length-1;ppi>=0;ppi--)
+    if(tReal-particles[ppi].t>=particles[ppi].life) particles.splice(ppi,1);
   particles.forEach(function(p){
     var age=tReal-p.t;
     var px=p.x+p.vx*age, py=p.y+p.vy*age+(p.grav||0)*age*age;
@@ -15436,8 +15674,8 @@ function draw(nowMs){
       ctx2d.beginPath();ctx2d.arc(p.x,p.y,pr,0,Math.PI*2);
       ctx2d.fillStyle="rgba(0,213,255,.18)";ctx2d.fill();
       ctx2d.strokeStyle="#00d5ff";ctx2d.lineWidth=3;
-      ctx2d.shadowColor="#00d5ff";ctx2d.shadowBlur=10;ctx2d.stroke();
-      ctx2d.shadowBlur=0;
+      ctx2d.stroke();
+      
       ctx2d.beginPath();ctx2d.arc(p.x,p.y,12,0,Math.PI*2);
       ctx2d.strokeStyle="rgba(255,255,255,.9)";ctx2d.lineWidth=2;ctx2d.stroke();
       ctx2d.beginPath();ctx2d.arc(p.x,p.y,4.5,0,Math.PI*2);
@@ -15512,6 +15750,22 @@ function audioWatchdog(now){
 }
 function frame(nowMs){
   requestAnimationFrame(frame);
+  if(lastFrameMs&&nowMs>lastFrameMs){
+    var dtMs=nowMs-lastFrameMs;
+    frameDt=clamp(dtMs/1000,0.001,0.05);
+    if(dtMs<100) frameEma=frameEma*0.95+dtMs*0.05;
+    /* 持续掉帧就降一档渲染分辨率（老 iPad 保 60fps），
+       一局最多降两档，降完重置统计不反复横跳 */
+    if(state==="playing"&&songNow()>0){
+      if(frameEma>19.5) slowFrames++;
+      else slowFrames=Math.max(0,slowFrames-2);
+      if(slowFrames>90&&dprScale>0.62){
+        dprScale*=0.82; slowFrames=0; frameEma=16.7;
+        bgCanvas=null; resize();
+      }
+    }
+  }
+  lastFrameMs=nowMs;
   if(state==="playing"){
     var now=songNow();
     audioWatchdog(now);
