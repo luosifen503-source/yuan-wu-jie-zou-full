@@ -12,7 +12,7 @@
   body{
     margin:0;overflow:hidden;color:#26325e;
     touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
-    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+    font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
     padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
     background:linear-gradient(170deg,#dff3ff 0%,#f2f8ff 55%,#ffeef6 100%);
   }
@@ -31,7 +31,7 @@
   }
   #diffChip{
     flex:none;color:#fff;font-weight:900;font-size:13.5px;letter-spacing:.04em;white-space:nowrap;
-    font-family:"PingFang SC","Microsoft YaHei",sans-serif;
+    font-family:"M PLUS Rounded 1c","Noto Sans SC",sans-serif;
     padding:6px 12px;border-radius:999px;background:#22c55e;
     box-shadow:0 3px 0 rgba(0,0,0,.16),inset 0 1px 0 rgba(255,255,255,.55);
   }
@@ -50,14 +50,14 @@
     box-shadow:0 4px 0 rgba(255,45,149,.35);
   }
   .icon-btn:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(255,45,149,.35)}
-  #scoreVal{flex:none;font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-weight:800;font-size:15px;color:#0090e8;white-space:nowrap}
+  #scoreVal{flex:none;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-weight:800;font-size:15px;color:#0090e8;white-space:nowrap}
   /* ---------- HUD ---------- */
   #hud{display:none}
   .hud-box{
     flex:1;min-width:0;text-align:center;padding:2px 4px 4px;border-radius:14px;
     background:#141b3d;border:2px solid rgba(255,255,255,.85);
     box-shadow:0 3px 9px rgba(20,27,61,.24);
-    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    font-family:"M PLUS Rounded 1c",Orbitron,"Noto Sans SC",sans-serif;
   }
   .hud-label{font-size:9px;letter-spacing:.18em;color:#aeb9e8;font-weight:800}
   .hud-val{font-size:clamp(14px,4vw,20px);font-weight:800;line-height:1.15;white-space:nowrap;color:#fff}
@@ -74,7 +74,7 @@
   #judgePop{
     position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);pointer-events:none;
     font-weight:900;text-align:center;white-space:normal;width:max-content;max-width:92%;
-    font-size:clamp(17px,4.6vw,27px);letter-spacing:.02em;font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;opacity:0;z-index:5;line-height:1.08;
+    font-size:clamp(17px,4.6vw,27px);letter-spacing:.02em;font-family:"M PLUS Rounded 1c",Orbitron,"Noto Sans SC",sans-serif;opacity:0;z-index:5;line-height:1.08;
     -webkit-text-stroke:1px rgba(8,12,34,.85);
     text-shadow:0 1px 0 rgba(8,12,34,.9),0 2px 7px rgba(0,0,0,.55);
   }
@@ -110,7 +110,7 @@
   #judgePop .judge-timing.late{color:#fb4d6d}
   #countdown{
     position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:6;
-    font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:clamp(84px,24vw,150px);font-weight:800;color:#ff7ac0;
+    font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-size:clamp(84px,24vw,150px);font-weight:800;color:#ff7ac0;
     padding:0 .28em;border-radius:32px;background:rgba(8,12,34,.82);border:3px solid rgba(255,255,255,.9);
     display:none;
   }
@@ -164,7 +164,7 @@
   #diffSeg{gap:7px}
   #diffSeg button{
     flex:1 1 0;min-width:0;border-radius:20px;padding:10px 2px 9px;
-    font-family:"PingFang SC","Microsoft YaHei",sans-serif;
+    font-family:"M PLUS Rounded 1c","Noto Sans SC",sans-serif;
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
   }
   #diffSeg .diff-name{
@@ -177,7 +177,7 @@
   }
   #diffSeg .diff-lv b{font-size:clamp(22px,6.4vw,27px);font-weight:800;line-height:1;letter-spacing:0;white-space:nowrap}
   #diffSeg button small{font-size:11px;line-height:1.3;white-space:nowrap}
-  .lv-num{font-weight:900;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+  .lv-num{font-weight:900;font-family:"M PLUS Rounded 1c","Noto Sans SC",sans-serif}
   .lv-easy{color:#16a34a}
   .lv-normal{color:#d97706}
   .lv-hard{color:#dc2626}
@@ -207,7 +207,7 @@
   .offset-row{display:flex;align-items:center;gap:10px;padding:2px 4px}
   .offset-row .off-end{flex:none;font-size:12px;font-weight:800;color:#8a94c4}
   .offset-row input[type="range"]{flex:1;min-width:0;height:44px;accent-color:#ff2d95;touch-action:pan-y}
-  #judgeOffsetVal,#speedVal,#sfxVolVal{flex:none;min-width:76px;text-align:center;font-weight:900;font-size:15px;color:#be185d;background:#fff0f7;border:3px solid #ffd6ec;border-radius:999px;padding:6px 8px;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+  #judgeOffsetVal,#speedVal,#sfxVolVal{flex:none;min-width:76px;text-align:center;font-weight:900;font-size:15px;color:#be185d;background:#fff0f7;border:3px solid #ffd6ec;border-radius:999px;padding:6px 8px;font-family:"M PLUS Rounded 1c","Noto Sans SC",sans-serif}
   .mirror-seg button{font-size:14.5px;padding:10px 2px}
   #skinSeg{display:grid;grid-template-columns:1fr 1fr;gap:9px}
   #skinSeg button{font-size:15px;padding:10px 4px;line-height:1.35}
@@ -252,7 +252,7 @@
   .song-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:15px 4px 2px}
   .song-head .opt-label{margin:0}
   #songSwipeHint{flex:none;font-size:12px;font-weight:800;color:#8a94c4;letter-spacing:.06em}
-  #songPos{color:#ff2d95;font-family:"PingFang SC","Microsoft YaHei",sans-serif}
+  #songPos{color:#ff2d95;font-family:"M PLUS Rounded 1c","Noto Sans SC",sans-serif}
   #songCarousel{position:relative;height:104px;overflow:hidden;touch-action:pan-y;cursor:grab}
   #songCarousel.dragging{cursor:grabbing}
   #songSeg{
@@ -330,7 +330,7 @@
   .ghost-btn:active{transform:translateY(4px);box-shadow:0 1px 0 rgba(0,144,232,.3)}
   .legend{display:grid;grid-template-columns:1fr 1fr;gap:9px 14px;margin-top:16px}
   .legend div{display:flex;align-items:center;gap:9px;font-size:13px;color:#4a5685;line-height:1.45}
-  .legend b{color:#26325e;font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:12.5px;letter-spacing:.04em}
+  .legend b{color:#26325e;font-family:"M PLUS Rounded 1c","Noto Sans SC",sans-serif;font-size:12.5px;letter-spacing:.04em}
   .shape{flex:none;width:27px;height:27px;position:relative}
   .sh-tap{border:5px solid #ff2d95;border-radius:50%;background:#fff;box-shadow:0 0 10px rgba(255,45,149,.55)}
   .sh-break{border:5px solid #ff6a1f;border-radius:50%;background:#fff3d6;box-shadow:0 0 10px rgba(255,106,31,.7)}
@@ -342,7 +342,7 @@
   .sh-each{border:5px solid #eab308;border-radius:50%;background:#fffbeb;box-shadow:0 0 10px rgba(234,179,8,.65)}
   .judge-guide{display:flex;flex-wrap:wrap;gap:7px;margin-top:4px}
   .judge-guide span{
-    flex:1 1 30%;text-align:center;border-radius:16px;padding:8px 4px;font-weight:800;font-size:15px;font-family:"PingFang SC","Microsoft YaHei",sans-serif;letter-spacing:.04em;line-height:1.25;
+    flex:1 1 30%;text-align:center;border-radius:16px;padding:8px 4px;font-weight:800;font-size:15px;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;letter-spacing:.04em;line-height:1.25;
     border:3px solid #fff;box-shadow:0 4px 12px rgba(38,110,200,.16);
   }
   .judge-guide small{display:block;font-size:11px;letter-spacing:.18em;font-weight:800}
@@ -355,14 +355,14 @@
   .howto b{color:#ff2d95}
   /* result */
   #rankBig{
-    text-align:center;font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-weight:800;line-height:1;
+    text-align:center;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-weight:800;line-height:1;
     font-size:clamp(80px,25vw,128px);margin:2px 0 4px;
     background:linear-gradient(180deg,#ffe45e,#ffb300 50%,#ff6a00);
     -webkit-background-clip:text;background-clip:text;color:transparent;
     filter:drop-shadow(0 4px 0 rgba(255,255,255,.95)) drop-shadow(0 10px 24px rgba(255,170,0,.55));
   }
   #rankBig.cool{background:linear-gradient(180deg,#7dd3fc,#0090e8 60%,#2563eb);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 4px 0 rgba(255,255,255,.95)) drop-shadow(0 10px 22px rgba(0,144,232,.5))}
-  .result-ach{text-align:center;font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:clamp(32px,9vw,44px);font-weight:800;color:#ff2d95}
+  .result-ach{text-align:center;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-size:clamp(32px,9vw,44px);font-weight:800;color:#ff2d95}
   .result-sub{text-align:center;color:#5b679a;font-size:14px;margin-top:4px}
   .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px}
   .stat{
@@ -370,8 +370,8 @@
     display:flex;justify-content:space-between;align-items:center;gap:8px;
     box-shadow:0 4px 14px rgba(38,110,200,.12);
   }
-  .stat .k{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:12.5px;font-weight:800;letter-spacing:.03em;line-height:1.3}
-  .stat .v{font-family:"PingFang SC","Microsoft YaHei",sans-serif;font-size:22px;font-weight:800;color:#26325e}
+  .stat .k{font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-size:12.5px;font-weight:800;letter-spacing:.03em;line-height:1.3}
+  .stat .v{font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-size:22px;font-weight:800;color:#26325e}
   .pause-title{text-align:center;font-size:32px;font-weight:900;letter-spacing:.24em;margin:4px 0 6px;color:#ff2d95}
 
   @media (max-width:540px){
@@ -14569,7 +14569,7 @@ function drawMuseTouchHold(n,rr,hp,prog2,now,grey){
     ctx2d.lineWidth=7; ctx2d.lineCap="round"; ctx2d.stroke();
   }
   ctx2d.fillStyle=grey?"#64748b":(dango?"#be185d":"#ffedd5");
-  ctx2d.font="800 "+Math.max(11,view.R*0.045)+"px 'PingFang SC',sans-serif";
+  ctx2d.font="800 "+Math.max(11,view.R*0.045)+"px Orbitron,sans-serif";
   ctx2d.textAlign="center"; ctx2d.textBaseline="middle";
   ctx2d.fillText(brk?"BREAK":"HOLD",cx,cy+rr+view.R*0.07);
 }
@@ -14624,12 +14624,19 @@ function drawNote(n,now){
     ctx2d.restore();
   }
   else if(n.type==="hold"){
+    /* 原作出现方式：头和尾是两个错开 dur 的时刻，各自从圆心
+       出发沿同一条接近曲线向外飞。头先在圆心出现向外飞，
+       尾巴还没轮到出现时条身就从圆心后面逐渐长出来（尾端
+       钉在圆心），尾巴出现后按持续时间跟在头后面；头到判定
+       圈时条长与 dur 成正比，之后头钉在圈上、条身在圈处被
+       消耗缩短，尾端尖角最后到达。不能等尾巴的出现时刻才
+       整条画出来——那样头早就飞到半路、整条凭空冒出来，
+       长 Hold 甚至头过圈了才整条出现。四套皮肤共用这组
+       rHead/rTail，出现方式一致，只是长相不同。 */
+    if(p<0) return;
     var pTail=1-(n.time+n.dur-now)/ap;
-    if(pTail<0) return;
-    /* 头部到判定圈就钉住，条身从圈里往外喂剩余部分，
-       没按到也一样走完，不冲出圈外、不消失 */
-    var rHead=(n.state==="holding"||p>=1)?R:radiusAt(p);
-    var rTail=Math.max(0,radiusAt(Math.min(pTail,1)));
+    var rHead=p>=1?R:radiusAt(p);
+    var rTail=pTail<=0?0:radiusAt(Math.min(pTail,1));
     var a=laneAngle(n.lane);
     var wdt=R*0.085*(0.4+0.6*clamp(p,0,1));
     var px=Math.cos(a+Math.PI/2), py=Math.sin(a+Math.PI/2);
@@ -14637,7 +14644,7 @@ function drawNote(n,now){
     var tx=view.cx+Math.cos(a)*rTail, ty=view.cy+Math.sin(a)*rTail;
     var grey=longGrey(n); /* 没按住：整条变灰，按上恢复彩色 */
     ctx2d.save();
-    ctx2d.globalAlpha=clamp(Math.max(p,pTail)*3,0,1)*(grey?0.9:1);
+    ctx2d.globalAlpha=clamp(p*3,0,1)*(grey?0.9:1); /* 头从圆心淡入，与 Tap 一致 */
     var holdActive=n.state==="holding"&&longPressed(n);
     if(holdActive){ /* 按住持续发光 */
       ctx2d.beginPath();ctx2d.moveTo(tx,ty);ctx2d.lineTo(hx,hy);
@@ -14652,10 +14659,15 @@ function drawNote(n,now){
     var holdSkin=grey?greySkinImg(holdSkinName):skinImg(holdSkinName);
     if(holdSkin){
       /* 条宽 wdt*2.7：图内六边形实际宽约占图宽 92%，画出来与
-         Tap 环直径一致；最短条长等于条宽，短 Hold 即原六边形 */
+         Tap 环直径一致；最短条长等于条宽，短 Hold 即原六边形。
+         头/尾尖角各伸出头尾点 wdt*1.1，但尾尖不能戳过圆心到
+         对面去：尾巴还没从圆心长出来时尾尖就停在圆心，条身
+         随头往外飞逐渐变长。 */
       var bodyWid=wdt*2.7;
-      var bodyLen=Math.max(bodyWid,(rHead-rTail)+wdt*2.2);
-      var midR=(rHead+rTail)/2;
+      var rOuter=rHead+wdt*1.1;
+      var rInner=Math.max(0,rTail-wdt*1.1);
+      var bodyLen=Math.max(bodyWid,rOuter-rInner);
+      var midR=(rOuter+rInner)/2;
       ctx2d.save();
       ctx2d.translate(view.cx+Math.cos(a)*midR,view.cy+Math.sin(a)*midR);
       ctx2d.rotate(a+Math.PI/2); /* 本地 -y 朝外对齐径向（头在外） */
@@ -15144,7 +15156,7 @@ function drawNote(n,now){
         ctx2d.lineWidth=7;ctx2d.lineCap="round";ctx2d.stroke();
       }
       ctx2d.fillStyle=thGrey?"#64748b":"#ffffff";
-      ctx2d.font="800 "+Math.max(11,R*0.045)+"px 'PingFang SC',sans-serif";
+      ctx2d.font="800 "+Math.max(11,R*0.045)+"px Orbitron,sans-serif";
       ctx2d.textAlign="center";ctx2d.textBaseline="middle";
       ctx2d.fillText(n.brk?"BREAK":"HOLD",view.cx,view.cy+rr+R*0.07);
       ctx2d.restore(); return;
@@ -15174,7 +15186,7 @@ function drawNote(n,now){
     ctx2d.fillStyle=thGrey?"rgba(148,163,184,.9)"
       :(n.brk?"rgba(255,176,32,.95)":"rgba(125,225,255,.9)");ctx2d.fill();
     ctx2d.fillStyle=thGrey?"#64748b":"#ffffff";
-    ctx2d.font="800 "+Math.max(11,R*0.045)+"px 'PingFang SC',sans-serif";
+    ctx2d.font="800 "+Math.max(11,R*0.045)+"px Orbitron,sans-serif";
     ctx2d.textAlign="center";ctx2d.textBaseline="middle";
     ctx2d.fillText(n.brk?"BREAK":"HOLD",view.cx,view.cy+rr+R*0.07);
     ctx2d.restore();
@@ -15269,7 +15281,7 @@ function draw(nowMs){
     ctx2d.textAlign="center";ctx2d.textBaseline="middle";
     ctx2d.lineJoin="round";
     var achFont=Math.max(15,R*0.105);
-    ctx2d.font="800 "+achFont+"px 'PingFang SC',sans-serif";
+    ctx2d.font="800 "+achFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
     var achText=achievement().toFixed(4)+"%";
     ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=achFont*0.22;
     ctx2d.strokeText(achText,cx,cy-R*0.52);
@@ -15280,13 +15292,13 @@ function draw(nowMs){
       var popScale=1+(comboPopBig?0.5:0.3)*Math.exp(-popAge*9)*Math.cos(popAge*26);
       if(popAge>0.45) popScale=1;
       var comboFont=Math.max(16,R*0.11)*popScale;
-      ctx2d.font="800 "+comboFont+"px 'PingFang SC',sans-serif";
+      ctx2d.font="800 "+comboFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
       ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=comboFont*0.22;
       ctx2d.strokeText(String(combo),cx,cy+R*0.30);
       ctx2d.fillStyle=(comboPopBig&&popAge<0.3)?"#ffd60a":"#ffffff";
       ctx2d.fillText(String(combo),cx,cy+R*0.30);
       var lblFont=Math.max(9,R*0.042);
-      ctx2d.font="800 "+lblFont+"px 'PingFang SC',sans-serif";
+      ctx2d.font="800 "+lblFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
       ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=lblFont*0.28;
       ctx2d.strokeText("COMBO",cx,cy+R*0.30+comboFont*0.72);
       ctx2d.fillStyle="#ffb347";
@@ -15348,7 +15360,7 @@ function draw(nowMs){
     ctx2d.rotate(-(ba+Math.PI/2));
     ctx2d.fillStyle=lit>0.05?"#ffffff":BTN[b];
     if(showKeyLabels){
-      ctx2d.font="800 13px 'PingFang SC',sans-serif";
+      ctx2d.font="800 13px 'M PLUS Rounded 1c',Orbitron,sans-serif";
       ctx2d.textAlign="center";ctx2d.textBaseline="middle";
       ctx2d.fillText(LANE_KEYS[b],0,0.5);
     }else{
@@ -15803,7 +15815,11 @@ document.getElementById("fastLateSeg").querySelectorAll("button").forEach(functi
 document.getElementById("skinSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",b.getAttribute("data-skin")===selSkin);
 });
-/* 皮肤图按需加载：点开始或切到 Modern 皮肤时才下，首屏不下图 */
+/* 皮肤图等首屏画完、浏览器空闲时再下，不和菜单抢带宽 */
+if(selSkin==="modern"){
+  if(window.requestIdleCallback) requestIdleCallback(loadSkin,{timeout:3000});
+  else setTimeout(loadSkin,1200);
+}
 applyRecordMode();
 document.getElementById("judgeOffset").addEventListener("input",function(e){
   judgeOffsetMs=parseInt(e.target.value,10)||0;
