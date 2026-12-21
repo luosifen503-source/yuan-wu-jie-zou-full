@@ -17082,6 +17082,11 @@ function ensureAudio(){
   if(AC) return;
   var Ctx=window.AudioContext||window.webkitAudioContext;
   AC=new Ctx();
+  AC.onstatechange=function(){
+    if(state==="playing"&&AC.state!=="running"){
+      var rp=AC.resume(); if(rp&&rp.catch) rp.catch(function(){});
+    }
+  };
   var len=AC.sampleRate*0.5;
   noiseBuf=AC.createBuffer(1,len,AC.sampleRate);
   var d=noiseBuf.getChannelData(0);
@@ -17196,6 +17201,13 @@ var audioHintShown=false;
    音频追赶——那正是听到的「跳歌」。 */
 var bufferFreeze=0, freezeSinceWt=0, freezeCt=0, freezeResumeWt=0;
 var lastWatchWt=0, audioWaitingEvent=false, audioHintMsg="";
+/* 没声自愈：freezePlayBlocked=play() 被系统拦截（来电/音频会话中断后
+   非手势 play 被拒），只能等点屏幕；lastFreezeKick=上次自动重试时刻；
+   audioReloads/pendingSeekCt=音频出错时重载并 seek 回停住位置；
+   lastAcResume/lastGestureRecover=节流，避免每帧狂调 resume/play。 */
+var freezePlayBlocked=false, lastFreezeKick=0;
+var audioReloads=0, pendingSeekCt=-1, lastAudioReloadWt=0;
+var lastAcResume=0, lastGestureRecover=0;
 /* 音频提示只是一条顶部小条；播放一恢复就立刻藏起来 */
 function showAudioHint(show,msg){
   show=!!show&&!selRecordMode; /* 录制模式下音频真卡住也不弹提示条 */
@@ -17209,7 +17221,58 @@ function showAudioHint(show,msg){
 }
 function audioRecovered(){
   audioStarted=true; audioWaiting=false; waitSince=0;
+  freezePlayBlocked=false;
   showAudioHint(false);
+}
+/* 所有正式播放都走这里：顺手解除静音/音量/倍速的异常状态（静音卡住时
+   currentTime 照常走、谱面照常飞，看门狗以前完全看不出来，只剩没声），
+   play() 被系统拦截时记下 freezePlayBlocked，提示点屏幕而不是假装缓冲。 */
+function playAudioEl(){
+  if(!audioEl) return;
+  streamArmed=true; audioEl.muted=false;
+  if(audioEl.volume!==1) audioEl.volume=1;
+  if(audioEl.playbackRate!==1) audioEl.playbackRate=1;
+  var p;
+  try{ p=audioEl.play(); }catch(e){ freezePlayBlocked=true; return; }
+  if(p&&p.then) p.then(function(){ audioRecovered(); },function(e){
+    /* AbortError 是被 pause()/load() 打断，不是被系统拦截，不算 blocked */
+    if(!e||e.name==="NotAllowedError") freezePlayBlocked=true;
+  });
+}
+/* 点屏幕/按键就是恢复手势：音频暂停、被拦截、静音卡住、等缓冲中，
+   一律在手势里直接 play（以前等缓冲且前方不足 2 秒时点屏幕被拦下，
+   而暂停的音频可能根本不再下载，缓冲永远攒不够，就一直没声）。
+   谱面仍冻结到音频真出声才一起走（freeze=2），不跳歌。 */
+function recoverAudioOnGesture(){
+  if(state!=="playing") return;
+  var wt=performance.now()/1000;
+  if(wt-lastGestureRecover<0.3) return;
+  lastGestureRecover=wt;
+  if(AC&&AC.state!=="running"){
+    var rp=AC.resume(); if(rp&&rp.catch) rp.catch(function(){});
+  }
+  if(!SONGS[selSong].src||!audioEl) return;
+  if(pendingSeekCt>=0) return; /* 正在重载恢复，等 seek 落位别从头播 */
+  if(audioEl.error){
+    if(wt-lastAudioReloadWt>10) audioReloads=0; /* 手势下给一次新机会 */
+    reloadAudioAt(bufferFreeze?freezeCt:songNow());
+    return;
+  }
+  if(!(audioEl.paused||!audioStarted||bufferFreeze||audioEl.muted)) return;
+  if(bufferFreeze){
+    var ct=audioEl.currentTime;
+    if(ct<0.05&&songNow()>1){ /* currentTime 异常归零：先 seek 回停住处 */
+      ct=freezeCt>0.05?freezeCt:songNow();
+      try{ audioEl.currentTime=ct; }catch(e){}
+    }
+    bufferFreeze=2; freezeResumeWt=wt; freezeCt=ct; lastFreezeKick=wt;
+  }else{
+    var sn=songNow();
+    if(sn>0&&Math.abs(audioEl.currentTime-sn)>0.4){
+      try{ audioEl.currentTime=sn; }catch(e){}
+    }
+  }
+  playAudioEl();
 }
 var startPerf=0, pausePerf=0, pausedAt=0, leadTimer=null, loadToken=0;
 function ensureAudioEl(key){
@@ -17218,10 +17281,29 @@ function ensureAudioEl(key){
     audioEl.preload="auto";
     audioEl.setAttribute("playsinline","");
     audioEl.addEventListener("playing",function(){ if(streamArmed) audioRecovered(); });
+    audioEl.addEventListener("loadedmetadata",function(){
+      /* 重载恢复：元数据一到先 seek 回停住位置，让缓冲下对地方 */
+      if(pendingSeekCt>=0){ try{ audioEl.currentTime=pendingSeekCt; }catch(e){} }
+    });
     audioEl.addEventListener("canplay",function(){
+      if(pendingSeekCt>=0&&state==="playing"){
+        var target=pendingSeekCt; pendingSeekCt=-1;
+        if(Math.abs(audioEl.currentTime-target)>0.4){
+          try{ audioEl.currentTime=target; }catch(e){}
+        }
+        if(bufferFreeze){
+          bufferFreeze=2; freezeResumeWt=performance.now()/1000;
+          freezeCt=target; lastFreezeKick=freezeResumeWt;
+        }
+        playAudioEl();
+        return;
+      }
       if(streamArmed&&!audioEl.paused){ audioWaiting=false; waitSince=0; showAudioHint(false); }
     });
     audioEl.addEventListener("waiting",function(){ audioWaitingEvent=true; });
+    /* 中途出错/提前结束以前没人管：音频就此哑掉、谱面照飞。现在重载恢复 */
+    audioEl.addEventListener("error",function(){ onAudioElError(); });
+    audioEl.addEventListener("ended",function(){ onAudioElEnded(); });
   }
   if(streamSong!==key){
     streamSong=key;
@@ -17322,6 +17404,7 @@ function stopStream(){
   if(audioEl){ try{audioEl.pause();}catch(e){} }
   audioStarted=false; streamArmed=false;
   bufferFreeze=0; audioWaitingEvent=false;
+  freezePlayBlocked=false; pendingSeekCt=-1; audioReloads=0; lastFreezeKick=0;
 }
 function scheduleStreamStart(delaySec){
   audioAligned=false; bufferFreeze=0; /* 本次起播后做一次起始对齐（见 audioWatchdog） */
@@ -17332,14 +17415,9 @@ function scheduleStreamStart(delaySec){
     if(!audioEl.paused||audioEl.currentTime>0.05){
       try{audioEl.pause();audioEl.currentTime=0;}catch(e){}
     }
-    audioEl.muted=false;
-    streamArmed=true;
-    var p=audioEl.play();
-    if(p&&p.then) p.then(function(){ audioRecovered(); });
-    if(p&&p.catch) p.catch(function(){
-      /* 被自动播放策略拦下也不暂停谱面：时钟照常推进，主循环
-         会重试播放并显示提示，用户点一下屏幕即可解锁播放。 */
-    });
+    /* 被自动播放策略拦下也不暂停谱面：时钟照常推进，看门狗会
+       重试播放并显示提示，用户点一下屏幕即可解锁播放。 */
+    playAudioEl();
   },Math.max(0,delaySec*1000));
 }
 function beep(t,freq,dur,peak,dest){
@@ -18121,23 +18199,9 @@ canvas.addEventListener("pointerdown",function(e){
   e.preventDefault();
   _canvasRect=canvas.getBoundingClientRect();
   if(e.pointerType==="touch") showKeyLabels=false;
-  if(AC&&AC.state==="suspended"&&state==="playing") AC.resume();
-  /* 手势内顺手解锁音频：真机上定时器里的 play() 可能被拦，
-     用户点屏幕这一刻补播，并把音频对齐到谱面时间。 */
-  if(state==="playing"&&SONGS[selSong].src&&audioEl&&(audioEl.paused||!audioStarted)){
-    if(bufferFreeze&&bufferedAheadSec()<2){
-      /* 还在等缓冲：点屏幕也不硬播，免得播两下又卡又跳 */
-    }else{
-      streamArmed=true; audioEl.muted=false;
-      var sn=songNow();
-      if(!bufferFreeze&&sn>0&&Math.abs(audioEl.currentTime-sn)>0.4){
-        try{ audioEl.currentTime=sn; }catch(err){}
-      }
-      var pp=audioEl.play();
-      if(pp&&pp.then) pp.then(function(){ audioRecovered(); });
-      if(pp&&pp.catch) pp.catch(function(){});
-    }
-  }
+  /* 手势内顺手恢复音频：暂停/被拦截/等缓冲都直接补播（见
+     recoverAudioOnGesture），谱面冻结到出声才走，不跳歌。 */
+  recoverAudioOnGesture();
   if(autoMode&&state==="playing") return; // 演示中不接受手动输入，可暂停/回菜单
   try{canvas.setPointerCapture(e.pointerId);}catch(err){}
   var p=canvasPos(e), info=posInfo(p.x,p.y);
@@ -18180,6 +18244,7 @@ window.addEventListener("keydown",function(e){
     else if(state==="paused") resumeGame();
     return;
   }
+  recoverAudioOnGesture(); /* 按键同样是恢复手势，演示中没声也能救 */
   if(autoMode) return; // 自动演示中键盘不打音符（Esc/P 暂停仍可用）
   if(e.code==="Space"){
     keysDown.add("Space");
@@ -18219,7 +18284,7 @@ window.addEventListener("keydown",function(e){
   }
   var lane=KEY_LANE[e.code];
   if(lane!=null){
-    if(AC&&AC.state==="suspended"&&state==="playing") AC.resume();
+    if(AC&&AC.state!=="running"&&state==="playing") AC.resume();
     keysDown.add("lane"+lane);
     // 键盘沿弧线按键也可推进 SLIDE 检查点
     var ticked=0;
@@ -18563,7 +18628,7 @@ function startGame(auto){
   autoMode=!!auto;
   if(selSkin==="modern") loadSkin();
   ensureAudio();
-  if(AC.state==="suspended") AC.resume();
+  if(AC.state!=="running") AC.resume();
   var key=selSong, token=++loadToken;
   if(SONGS[key].src){
     ensureAudioEl(key);
@@ -18622,6 +18687,7 @@ function beginGame(auto){
   lastNow=-lead; waitSince=0; lastPlayRetry=0;
   lastAudioCt=-1; lastAudioCtAt=performance.now()/1000; lastAudioSeek=0; audioWaiting=false; audioAligned=false;
   bufferFreeze=0; lastWatchWt=0; audioWaitingEvent=false;
+  freezePlayBlocked=false; audioReloads=0; pendingSeekCt=-1; lastFreezeKick=0;
   showAudioHint(false);
   nextStep=0;
   beep(songStart-lead,880,0.14,0.2);
@@ -18665,19 +18731,19 @@ function resumeGame(){
   if(state!=="paused"||!AC) return;
   pauseOverlay.hidden=true;
   startPerf+=performance.now()/1000-pausePerf;
-  waitSince=0; audioWaiting=false; bufferFreeze=0; lastWatchWt=0; showAudioHint(false);
+  waitSince=0; audioWaiting=false; bufferFreeze=0; lastWatchWt=0;
+  freezePlayBlocked=false; showAudioHint(false);
   lastAudioCt=audioEl?audioEl.currentTime:-1; lastAudioCtAt=performance.now()/1000;
   state="playing";
   AC.resume();
   if(SONGS[selSong].src&&audioEl){
-    if(audioStarted||pausedAt>=0){
-      streamArmed=true; audioEl.muted=false;
+    if(audioEl.error){
+      reloadAudioAt(Math.max(0,pausedAt)); /* 暂停期间音频出错：重载回原处 */
+    }else if(audioStarted||pausedAt>=0){
       if(pausedAt>=0&&Math.abs(audioEl.currentTime-pausedAt)>0.4){
         try{ audioEl.currentTime=pausedAt; }catch(e){}
       }
-      var p=audioEl.play();
-      if(p&&p.then) p.then(function(){ audioRecovered(); });
-      if(p&&p.catch) p.catch(function(){});
+      playAudioEl();
     }else{
       scheduleStreamStart(-pausedAt); /* 还在倒计时，补上剩余时间再播 */
     }
@@ -18689,7 +18755,7 @@ function toMenu(){
   stopStream();
   resetStartButtons(); setLoadStatus("");
   if(master){ try{master.disconnect();}catch(e){} master=null; sfxGain=null; }
-  if(AC&&AC.state==="suspended") AC.resume();
+  if(AC&&AC.state!=="running") AC.resume();
   state="menu"; lastNow=-99; waitSince=0;
   autoMode=false; clearAutoTouches(); autoBadgeEl.className="";
   chart=[];chartStartIdx=0;particles=[];hitRings=[];pointers.clear();keysDown.clear();
@@ -20091,12 +20157,55 @@ function draw(nowMs){
    小漂移按秒限速微调谱面时钟，不逐帧猛拉。 */
 function enterBufferFreeze(now,wt,msg){
   if(bufferFreeze) return;
-  bufferFreeze=1; freezeSinceWt=wt; freezeCt=audioEl.currentTime;
+  bufferFreeze=1; freezeSinceWt=wt; lastFreezeKick=0;
+  /* currentTime 异常归零（出错/被系统重置）时别把谱面退回开头 */
+  var ct=audioEl.currentTime;
+  freezeCt=(ct>0.05||now<1)?Math.min(ct,now):now;
   /* 谱面退回音频停住的位置，恢复时严丝合缝 */
   if(now>freezeCt){ startPerf+=now-freezeCt; lastNow=freezeCt; }
   try{audioEl.pause();}catch(e){}
   audioWaiting=true; waitSince=wt;
   showAudioHint(true,msg||"网络缓冲中 · 马上继续");
+}
+/* 音频元素出错/提前结束：重载同一首、seek 回停住位置继续，谱面
+   冻结等它（freeze 逻辑），不跳歌。每局最多自动重载 3 次，之后
+   提示点屏幕（手势下再给机会），绝不一声不吭哑完整首。 */
+function reloadAudioAt(ct){
+  if(!audioEl) return;
+  var wt=performance.now()/1000, now=songNow();
+  if(audioReloads>=3||wt-lastAudioReloadWt<2){
+    showAudioHint(true,"音频中断了 · 点一下屏幕继续");
+    return;
+  }
+  audioReloads++; lastAudioReloadWt=wt;
+  if(!bufferFreeze) enterBufferFreeze(now,wt,"音频中断了 · 正在恢复");
+  pendingSeekCt=Math.max(0,freezeCt>0.05?freezeCt:ct);
+  freezePlayBlocked=false;
+  showAudioHint(true,"音频中断了 · 正在恢复");
+  try{ audioEl.load(); }catch(e){}
+}
+function onAudioElError(){
+  if(state!=="playing"||!streamArmed||!audioEl) return;
+  var now=songNow();
+  if(now<0.1) return; /* 开局加载失败走 loadStream 的报错路径 */
+  reloadAudioAt(bufferFreeze?freezeCt:Math.min(audioEl.currentTime||now,now));
+}
+function onAudioElEnded(){
+  if(state!=="playing"||!audioStarted||!audioEl) return;
+  var now=songNow(), dur=audioEl.duration;
+  if(now<0.1||now>=curLen-2.5) return; /* 真到结尾了 */
+  if(dur&&isFinite(dur)&&dur<curLen-2.5&&audioEl.currentTime>=dur-0.2)
+    return; /* 文件本身比谱面短，播完就播完了，不反复重载 */
+  reloadAudioAt(now); /* 没到结尾就 ended：当中断处理，恢复继续 */
+}
+function tryResumeFromFreeze(wt){
+  bufferFreeze=2; freezeResumeWt=wt; lastFreezeKick=wt;
+  if(Math.abs(audioEl.currentTime-freezeCt)>0.4){
+    try{ audioEl.currentTime=freezeCt; }catch(e){}
+  }
+  playAudioEl();
+  showAudioHint(true,freezePlayBlocked
+    ?"音频暂停了 · 点一下屏幕继续":"网络缓冲中 · 马上继续");
 }
 function audioWatchdog(now){
   audioWaiting=false;
@@ -20111,32 +20220,59 @@ function audioWatchdog(now){
   var ahead=bufferedAheadSec();
   var dur=audioEl.duration, toEnd=(dur&&isFinite(dur))?dur-ct:9999;
 
-  /* 停等缓冲中：谱面时钟冻结，补够 4 秒（或到结尾）再一起走 */
+  /* 静音/音量/倍速被系统或竞态改掉时立刻掰回：这种没声 currentTime
+     照常走，不查就永远哑着。音频出错也在这里兜底重载（error 事件
+     可能在 armed 之前就发了）。 */
+  if(streamArmed){
+    if(audioEl.muted) audioEl.muted=false;
+    if(audioEl.volume!==1) audioEl.volume=1;
+    if(audioEl.playbackRate!==1) audioEl.playbackRate=1;
+    if(audioEl.error&&now>0.1)
+      reloadAudioAt(bufferFreeze?freezeCt:Math.min(ct||now,now));
+  }
+
+  /* 停等缓冲中：谱面时钟冻结。恢复门槛随等待渐进放宽（4→1.2→0.4 秒）：
+     暂停的音频在部分浏览器/系统上会停下载，死等 4 秒可能永远等不到；
+     等久了就先播起来，播放本身能驱动下载，真再卡住会再次停等，
+     谱面始终冻结到出声才走，不跳歌。被系统拦截时降低自动重试频率，
+     提示点屏幕（手势 play 才能解）。 */
   if(bufferFreeze===1){
     startPerf+=dt; lastNow=performance.now()/1000-startPerf;
     audioWaiting=true;
-    if(wt-freezeSinceWt>0.5&&(ahead>=4||ahead>=toEnd-0.3||audioEl.readyState>=4)){
-      bufferFreeze=2; freezeResumeWt=wt; freezeCt=ct;
-      streamArmed=true; audioEl.muted=false;
-      var fp=audioEl.play();
-      if(fp&&fp.catch) fp.catch(function(){});
-      showAudioHint(true,"网络缓冲中 · 马上继续");
+    var waited=wt-freezeSinceWt;
+    var need=waited>12?0.4:(waited>6?1.2:4);
+    var canResume=ahead>=need||ahead>=toEnd-0.3||audioEl.readyState>=4;
+    var spacing=freezePlayBlocked?3:0.5;
+    if(pendingSeekCt<0&&wt-lastFreezeKick>spacing&&
+       ((waited>0.4&&canResume)||(waited>2.5&&wt-lastFreezeKick>3))){
+      tryResumeFromFreeze(wt);
     }else{
-      showAudioHint(true,wt-freezeSinceWt>8?"网络较慢 · 还在缓冲，稍等一下":"网络缓冲中 · 马上继续");
+      showAudioHint(true,pendingSeekCt>=0?"音频中断了 · 正在恢复":
+        freezePlayBlocked?"音频暂停了 · 点一下屏幕继续":
+        waited>8?"还在缓冲 · 点一下屏幕试试":"网络缓冲中 · 马上继续");
     }
     return;
   }
   if(bufferFreeze===2){
     startPerf+=dt; lastNow=performance.now()/1000-startPerf;
     audioWaiting=true;
-    if(ct>freezeCt+0.03){
+    if(pendingSeekCt<0&&ct>freezeCt+2){
+      /* 音频在谱面冻结时自己跑远了：seek 回停住处，不让谱面跳过音符 */
+      try{ audioEl.currentTime=freezeCt; }catch(e){}
+      freezeResumeWt=wt;
+    }else if(pendingSeekCt<0&&ct>freezeCt+0.03){
       /* 音频真出声了：谱面对齐到音频位置一起走，不跳 */
       bufferFreeze=0; audioWaiting=false; waitSince=0; audioWaitingEvent=false;
+      freezePlayBlocked=false;
       startPerf=performance.now()/1000-ct; lastNow=ct;
       lastAudioCt=ct; lastAudioCtAt=wt;
       showAudioHint(false);
     }else if(wt-freezeResumeWt>1.5){
-      bufferFreeze=1; freezeSinceWt=wt; /* 还没播出来，回去继续等/重试 */
+      bufferFreeze=1; /* 还没播出来，回去继续等/重试（freezeSinceWt 不重置，
+                         渐进门槛继续放宽，不会无限循环等 4 秒） */
+      showAudioHint(true,freezePlayBlocked
+        ?"音频暂停了 · 点一下屏幕继续":"网络缓冲中 · 马上继续");
+    }else if(freezePlayBlocked){
       showAudioHint(true,"音频暂停了 · 点一下屏幕继续");
     }
     return;
@@ -20149,10 +20285,13 @@ function audioWatchdog(now){
   }
   /* 缓冲见底：waiting 事件、currentTime 冻住、或前方缓冲不足
      0.3 秒且 readyState 不够，就在跳歌发生前一起停住 */
+  /* 还在出声（currentTime 在走）就不停：waiting 事件和缓冲见底都可能
+     只是虚惊，误停再 pause 反而把下载 momentum 掐断、变成真没声。
+     真停住（currentTime 冻住）才一起停等。 */
   var stall=audioStarted&&!audioEl.paused&&toEnd>1&&ahead<toEnd-0.3&&
-    ((audioWaitingEvent&&ahead<2)||
+    ((audioWaitingEvent&&ahead<0.5&&!advancing)||
      (!advancing&&wt-lastAudioCtAt>0.45&&ahead<1&&audioEl.readyState<3)||
-     (ahead<0.3&&audioEl.readyState<3&&ct>0.1));
+     (ahead<0.05&&audioEl.readyState<3&&ct>0.1&&!advancing));
   audioWaitingEvent=false;
   if(stall){ enterBufferFreeze(now,wt); return; }
 
@@ -20172,10 +20311,7 @@ function audioWatchdog(now){
   if(!audioStarted||audioEl.paused){
     if(wt-lastPlayRetry>1.5){
       lastPlayRetry=wt;
-      streamArmed=true; audioEl.muted=false;
-      var rp=audioEl.play();
-      if(rp&&rp.then) rp.then(function(){ audioRecovered(); });
-      if(rp&&rp.catch) rp.catch(function(){});
+      playAudioEl();
     }
     return;
   }
@@ -20228,8 +20364,14 @@ function frame(nowMs){
   if(state==="playing"){
     var now=songNow();
     audioWatchdog(now);
-    if(AC&&AC.state==="suspended"){
-      var rp2=AC.resume(); if(rp2&&rp2.catch) rp2.catch(function(){});
+    if(AC&&AC.state!=="running"){
+      /* iOS 中断后 AC 是 "interrupted" 不是 "suspended"，以前只认
+         suspended，按键音就一直哑着。节流重试，手势里也会补。 */
+      var wt2=performance.now()/1000;
+      if(wt2-lastAcResume>0.5){
+        lastAcResume=wt2;
+        var rp2=AC.resume(); if(rp2&&rp2.catch) rp2.catch(function(){});
+      }
     }
     if(now<0){
       showAudioHint(false);
@@ -20465,7 +20607,7 @@ bindSeg("skinSeg","data-skin",function(v){
   try{
     if(selSfxVol>0){
       ensureAudio();
-      if(AC.state==="suspended") AC.resume();
+      if(AC.state!=="running") AC.resume();
       if(!master||!sfxGain) newMaster();
       [0,2,4,7].forEach(function(lane,i){
         setTimeout(function(){ knockSfx(laneFreq(lane),0.16,0.14,true); },i*95);
@@ -20505,7 +20647,7 @@ sfxVolRangeEl.addEventListener("input",function(e){
   if(tNow-sfxPreviewAt<150) return;
   sfxPreviewAt=tNow;
   ensureAudio();
-  if(AC.state==="suspended") AC.resume();
+  if(AC.state!=="running") AC.resume();
   if(!master||!sfxGain) newMaster();
   if(selSfxVol>0) knockSfx(laneFreq(sfxPreviewLane++%8),0.16,0.11,true);
 });
@@ -20556,6 +20698,8 @@ document.getElementById("resultMenuBtn").addEventListener("click",toMenu);
 document.addEventListener("visibilitychange",function(){
   if(document.hidden&&state==="playing") pauseGame();
 });
+/* 点屏幕任意处都是恢复手势（不只画布）：没声时点一下就补播 */
+document.addEventListener("pointerdown",recoverAudioOnGesture,true);
 
 
 /* ---------------- 文本转义 ---------------- */
