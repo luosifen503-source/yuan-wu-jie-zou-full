@@ -370,6 +370,9 @@
   #rankBig.cool{background:linear-gradient(180deg,#7dd3fc,#0090e8 60%,#2563eb);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 4px 0 rgba(255,255,255,.95)) drop-shadow(0 10px 22px rgba(0,144,232,.5))}
   .result-ach{text-align:center;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-size:clamp(32px,9vw,44px);font-weight:800;color:#ff2d95}
   .result-sub{text-align:center;color:#5b679a;font-size:14px;margin-top:4px}
+  .result-badge{margin:10px auto 0;width:max-content;max-width:92%;padding:6px 18px;border-radius:999px;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-weight:800;font-size:clamp(15px,4.5vw,20px);letter-spacing:.08em;text-align:center}
+  .result-badge.ap{background:linear-gradient(180deg,#fff3b0,#ffd60a);color:#7a5200;box-shadow:0 4px 14px rgba(255,183,0,.45)}
+  .result-badge.fc{background:linear-gradient(180deg,#b8ecff,#38bdf8);color:#075985;box-shadow:0 4px 14px rgba(56,189,248,.45)}
   .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px}
   .stat{
     border-radius:20px;padding:10px 15px;background:#fff;border:3px solid #eef2ff;
@@ -428,7 +431,7 @@
 
         <div class="song-head">
           <div class="opt-label">选歌</div>
-          <div id="songSwipeHint">‹ 左右滑动选歌 › · <span id="songPos">1 / 49</span></div>
+          <div id="songSwipeHint">‹ 左右滑动选歌 › · <span id="songPos">1 / 55</span></div>
         </div>
         <div id="songCarousel">
           <div class="seg blue" id="songSeg" role="group" aria-label="选歌，左右滑动切换">
@@ -548,14 +551,14 @@
         </div>
         <p class="offset-hint" id="speedHint">音符飞行约 1.45 秒 · 只改流速，不改判定时机</p>
 
-        <div class="opt-label">星星速度（SLIDE）</div>
+        <div class="opt-label">星星速度（SLIDE 滑动）</div>
         <div class="offset-row">
-          <span class="off-end">0.5× 慢</span>
-          <input type="range" id="starSpeedRange" min="0.5" max="2" step="0.1" value="1" aria-label="星星速度，0.5 到 2.0 倍，越大沿轨迹滑得越快">
-          <span class="off-end">2.0× 快</span>
-          <span id="starSpeedVal">1.0×</span>
+          <span class="off-end">1.0 慢</span>
+          <input type="range" id="starSpeedRange" min="1" max="12" step="0.25" value="5.5" aria-label="星星速度，1.0 到 12.0，5.5 为原速，越大等一拍后沿轨迹滑得越快">
+          <span class="off-end">12.0 快</span>
+          <span id="starSpeedVal">5.50</span>
         </div>
-        <p class="offset-hint">默认 1.0× 是原手感。只改星星等一拍后沿轨迹滑动的快慢，不改音符流速、判定和结算；划得快时跟手追上的逻辑不变。设置会自动记住。</p>
+        <p class="offset-hint" id="starSpeedHint">星星滑动 ×1.00（原速） · 等一拍后沿轨迹匀速滑动，越大滑得越快、要越早滑完；星星头飞出跟音符流速 · 设置会自动记住</p>
 
         <div class="opt-label">谱面镜像</div>
         <div class="seg blue mirror-seg" id="mirrorSeg" role="group" aria-label="谱面镜像">
@@ -629,7 +632,23 @@
           <button type="button" data-scoremode="up" class="sel">分数 从0往上加</button>
           <button type="button" data-scoremode="down">分数 从101往下扣</button>
         </div>
-        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。设置会自动记住。</p>
+        <div class="seg blue mirror-seg" id="showFcApSeg" role="group" aria-label="FC/AP 指示显示" style="margin-top:9px">
+          <button type="button" data-showfcap="on" class="sel">FC/AP 指示 显示</button>
+          <button type="button" data-showfcap="off">FC/AP 指示 隐藏</button>
+        </div>
+        <div class="seg blue mirror-seg" id="darkBgSeg" role="group" aria-label="背景深色模式" style="margin-top:9px">
+          <button type="button" data-darkbg="off" class="sel">背景深色 关</button>
+          <button type="button" data-darkbg="on">背景深色 开</button>
+        </div>
+        <div class="seg blue mirror-seg" id="minimalRingSeg" role="group" aria-label="圆圈极简模式" style="margin-top:9px">
+          <button type="button" data-minimalring="off" class="sel">圆圈极简 关</button>
+          <button type="button" data-minimalring="on">圆圈极简 开</button>
+        </div>
+        <div class="seg blue mirror-seg" id="showCenterSeg" role="group" aria-label="中间圈显示" style="margin-top:9px">
+          <button type="button" data-showcenter="on" class="sel">中间圈 显示</button>
+          <button type="button" data-showcenter="off">中间圈 关闭</button>
+        </div>
+        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。FC/AP 指示：游戏内连击下方显示，FC=全连（没有一个 Miss），AP=所有音符都是大P，断了就消失；结算画面也会显示 FC/AP 徽章。背景深色：整屏压成纯黑，只留判定圈和音符；圆圈极简：判定圈只留细线加八个点，去掉机台边框、灯带和外圈按钮（点按中会亮）；中间圈可单独关。设置会自动记住。</p>
 
         </div>
         <button class="big-btn settings-done" id="settingsDoneBtn" type="button">完成</button>
@@ -653,6 +672,7 @@
         <div id="rankBig">SSS</div>
         <div class="result-ach" id="resultAch">100.00%</div>
         <div class="result-sub" id="resultSub"></div>
+        <div id="resultBadge" hidden></div>
         <div class="stat-grid">
           <div class="stat"><span class="k" style="color:#854d0e;background:#fef08a;border-radius:999px;padding:3px 9px;display:inline-block;text-align:center;line-height:1.3">大P CRITICAL PERFECT</span><span class="v" id="stCp">0</span></div>
           <div class="stat"><span class="k" style="color:#b45309;background:#fef3c7;border-radius:999px;padding:3px 9px;display:inline-block;text-align:center;line-height:1.3">小p PERFECT</span><span class="v" id="stPerfect">0</span></div>
@@ -686,22 +706,39 @@ var DIFFS = {
   master: { label:"MASTER", seed:20261220, win:0.9 },
   remaster: { label:"Re:MASTER", seed:20261221, win:0.9 }
 };
-/* 自定义流速 1.0–10.0（步进 0.25，默认 5.5）：只改音符飞行
+/* 自定义流速 1.0–12.0（步进 0.25，默认 5.5）：只改音符飞行
    时间，不改任何判定时机。飞行时间指数映射：1.0→3.00 秒，
-   5.5→约 1.45 秒（旧默认慢档 2.9 秒的一半，明显更快），
-   10.0→0.70 秒。 */
+   5.5→约 1.45 秒，10.0→0.70 秒，12.0→约 0.51 秒。
+   星星速度单独一份（同样 1.0–12.0、默认 5.5），独立于流速：
+   只调 SLIDE 等一拍后沿轨迹滑动的速度倍率，5.5=×1.00 原速
+   （原手感），倍率按同一指数刻度换算（1.0≈×0.48、12.0≈×2.86）。
+   星星头飞出仍跟音符流速，等待拍数不变，手指提前划亮时星星
+   跟手追上的逻辑不变；滑得快就要更早滑完，结算时刻随倍率走。 */
 var selSpeedValue = 5.5;
-/* 星星速度倍率 0.5–2.0（默认 1.0 原手感）：只改 Slide 星星
-   等一拍后沿轨迹匀速推进的快慢，独立于音符流速。 */
-var selStarSpeed = 1;
+var selStarSpeedValue = 5.5;
+function speedToTime(v){ return 3.0 * Math.pow(7/30, (v-1)/9); }
 var _apCacheV=null,_apCache=1.45;
 function approachTime(){
   if(_apCacheV!==selSpeedValue){
     _apCacheV=selSpeedValue;
-    _apCache=3.0 * Math.pow(7/30, (selSpeedValue-1)/9);
+    _apCache=speedToTime(selSpeedValue);
   }
   return _apCache;
 }
+var _ssmCacheV=null,_ssmCache=1;
+function starSpeedMult(){
+  if(_ssmCacheV!==selStarSpeedValue){
+    _ssmCacheV=selStarSpeedValue;
+    _ssmCache=speedToTime(5.5)/speedToTime(selStarSpeedValue);
+  }
+  return _ssmCache;
+}
+/* 星星沿轨迹的实际滑动时长/滑完时刻（谱面原时长除以倍率）。
+   只用于游戏内星星位置、检查点窗口与结算；谱面生成/审查仍
+   用 noteEnd 的谱面原时刻，不受设置影响。slideStart 为函数
+   声明（后文），此处调用时已提升。 */
+function slideTravelDur(n){ return n.dur/starSpeedMult(); }
+function slideEndAdj(n){ return slideStart(n)+slideTravelDur(n); }
 /* 谱面镜像：开局时对整张谱面做一次几何变换——音符方向、
    SLIDE 轨迹（起点/终点/滑动方向）、TOUCH 位置一起变，
    判定与自动演示读的都是变换后的位置，时机完全不变。 */
@@ -742,6 +779,11 @@ var selFastLate = true;
    up=从 0 往上加(默认),down=从 101.0000% 往下扣。只改呈现,不改判定计分 */
 var selShowCombo = true, selShowAch = true;
 var selScoreMode = "up";
+/* FC/AP 进行中指示默认开:FC=无 Miss,AP=全大P,断了消失;结算徽章不受此开关影响 */
+var selShowFcAp = true;
+/* 背景深色/圆圈极简/中间圈:照原作深色极简画面,默认全关保持现样 */
+var selDarkBg = false, selMinimalRing = false, selShowCenter = true;
+function applyDarkBg(){ try{ document.body.style.background=selDarkBg?"#000":""; }catch(e){} }
 /* 按键皮肤+音效四套：dango=暮色奶油团子，dusk=暮色黄昏星空
    （程序绘制+专属音效），modern=用户传的 Modern 皮肤图（默认），
    classic=原版矢量绘制。后两套共用原按键音。 */
@@ -753,7 +795,7 @@ function loadSettings(){
     var s=parseFloat(localStorage.getItem("yuanwu.speed"));
     if(isFinite(s)) selSpeedValue=clamp(Math.round(s*4)/4,1,12);
     var ss=parseFloat(localStorage.getItem("yuanwu.starSpeed"));
-    if(isFinite(ss)) selStarSpeed=clamp(Math.round(ss*10)/10,0.5,2);
+    if(isFinite(ss)) selStarSpeedValue=clamp(Math.round(ss*4)/4,1,12);
     var m=localStorage.getItem("yuanwu.mirror");
     if(MIRROR_LABELS[m]) selMirror=m;
     var v=parseFloat(localStorage.getItem("yuanwu.sfxVol"));
@@ -765,6 +807,10 @@ function loadSettings(){
     if(localStorage.getItem("yuanwu.showCombo")==="0") selShowCombo=false;
     if(localStorage.getItem("yuanwu.showAch")==="0") selShowAch=false;
     if(localStorage.getItem("yuanwu.scoreMode")==="down") selScoreMode="down";
+    if(localStorage.getItem("yuanwu.showFcAp")==="0") selShowFcAp=false;
+    if(localStorage.getItem("yuanwu.darkBg")==="1") selDarkBg=true;
+    if(localStorage.getItem("yuanwu.minimalRing")==="1") selMinimalRing=true;
+    if(localStorage.getItem("yuanwu.showCenter")==="0") selShowCenter=false;
     var sk=localStorage.getItem("yuanwu.skin");
     if(SKIN_LABELS[sk]) selSkin=sk;
   }catch(e){}
@@ -772,7 +818,7 @@ function loadSettings(){
 function saveSettings(){
   try{
     localStorage.setItem("yuanwu.speed",String(selSpeedValue));
-    localStorage.setItem("yuanwu.starSpeed",String(selStarSpeed));
+    localStorage.setItem("yuanwu.starSpeed",String(selStarSpeedValue));
     localStorage.setItem("yuanwu.mirror",selMirror);
     localStorage.setItem("yuanwu.sfxVol",String(selSfxVol));
     localStorage.setItem("yuanwu.vibrate",selVibrate?"1":"0");
@@ -782,10 +828,15 @@ function saveSettings(){
     localStorage.setItem("yuanwu.showCombo",selShowCombo?"1":"0");
     localStorage.setItem("yuanwu.showAch",selShowAch?"1":"0");
     localStorage.setItem("yuanwu.scoreMode",selScoreMode);
+    localStorage.setItem("yuanwu.showFcAp",selShowFcAp?"1":"0");
+    localStorage.setItem("yuanwu.darkBg",selDarkBg?"1":"0");
+    localStorage.setItem("yuanwu.minimalRing",selMinimalRing?"1":"0");
+    localStorage.setItem("yuanwu.showCenter",selShowCenter?"1":"0");
     localStorage.setItem("yuanwu.skin",selSkin);
   }catch(e){}
 }
 loadSettings();
+applyDarkBg();
 /* 皮肤图按需懒加载：首屏不下图，页面空闲时（或点开始/切到皮肤时）
    才拉 assets/skin/ 下的图；某张没到之前该音符用原版绘制顶上，
    加载失败也不影响玩。mine 变体游戏里没有对应音符，不装。 */
@@ -23533,7 +23584,7 @@ function diffLevelHTML(songKey,diffKey){
   var label=DIFFS[diffKey].label;
   return label+" Lv.<span class=\"lv-num lv-"+diffKey+"\">"+diffLevel(songKey,diffKey)+"</span>";
 }
-var curBeat = 60/150.05, curLen = SONGS.gulu.len, chartEnd = 0;
+var curBeat = 60/150.05, curLen = SONGS.gulu.len, chartEnd = 0, chartEndAdj = 0;
 
 var canvas = document.getElementById("game");
 /* desynchronized: 允许浏览器低延迟呈现，触摸跟手少一帧缓冲 */
@@ -27098,7 +27149,7 @@ function checkSlideCheckpoints(x,y,prevX,prevY){
     var n=chart[i];
     if(n.type!=="slide"||n.state!=="holding") continue;
     // 星星头延迟期间不推进检查点，开始滑动前一瞬才允许跟随
-    if(now<slideStart(n)-0.08||now>noteEnd(n)+0.25) continue;
+    if(now<slideStart(n)-0.08||now>slideEndAdj(n)+0.25) continue;
     /* 记录手指位置：星星沿轨迹跟手移动（见 drawNote），
        滑动中持续掉拖尾星屑 */
     var nearFrac=clamp(n.checkpointsHit/n.checkpoints,0,1);
@@ -27445,8 +27496,8 @@ function planAutoPerformance(){
       hs.pos=target; hs.freeAt=releaseAt;
     }else if(n.type==="slide"){
       hs.segs.push({kind:"stay",t0:arriveAt,t1:slideStart(n),to:target,phase:Math.random()*9});
-      hs.segs.push({kind:"slide",t0:slideStart(n),t1:noteEnd(n)+0.05,note:n});
-      hs.pos=autoSlideNorm(n,1); hs.freeAt=noteEnd(n)+0.04;
+      hs.segs.push({kind:"slide",t0:slideStart(n),t1:slideEndAdj(n)+0.05,note:n});
+      hs.pos=autoSlideNorm(n,1); hs.freeAt=slideEndAdj(n)+0.04;
     }else{
       hs.segs.push({kind:"stay",t0:arriveAt,t1:arriveAt+0.14,to:target,phase:Math.random()*9});
       hs.pos=target; hs.freeAt=arriveAt+0.07;
@@ -27486,7 +27537,7 @@ function autoHandPos(hand,now){
   }
   if(seg.kind==="slide"){
     var n=seg.note;
-    var frac=clamp((now-(n._autoSlideLag||0)-slideStart(n))/n.dur,0,1);
+    var frac=clamp((now-(n._autoSlideLag||0)-slideStart(n))/slideTravelDur(n),0,1);
     var p=autoSlideNorm(n,frac);
     var rr=Math.hypot(p.x,p.y);
     if(rr>0.05){ var s=(rr-0.015)/rr; p.x*=s; p.y*=s; } /* 手指压在轨迹内侧一点 */
@@ -27538,7 +27589,7 @@ function updateAuto(now){
       }
     }else if(m.type==="slide"){
       var cap=m._autoCpCap!=null?m._autoCpCap:m.checkpoints;
-      var frac=clamp((jNow-(m._autoSlideLag||0)-slideStart(m))/m.dur,0,1);
+      var frac=clamp((jNow-(m._autoSlideLag||0)-slideStart(m))/slideTravelDur(m),0,1);
       var expect=Math.min(cap,Math.floor(frac*m.checkpoints));
       while(m.checkpointsHit<expect){
         m.checkpointsHit++;
@@ -27644,6 +27695,10 @@ function beginGame(auto){
   chart.sort(function(a,b){return a.time-b.time;});
   chartStartIdx=0;
   chartEnd=chart.reduce(function(m,n){return Math.max(m,noteEnd(n));},0);
+  /* 星星调慢时最后一条星星可能滑到谱面结束之后，收尾等它滑完再结算 */
+  chartEndAdj=chart.reduce(function(m,n){
+    return Math.max(m,n.type==="slide"?slideEndAdj(n):noteEnd(n));
+  },0);
   chartMax=chartWeight(chart);
   combo=0;maxCombo=0;earned=0;judgedWeight=0;breakJudgedWeight=0;
   cpWeight=0;perfectWeight=0;breakCpWeight=0;breakPerfectWeight=0;
@@ -27768,6 +27823,14 @@ function finishGame(){
   document.getElementById("stGood").textContent=counts.good;
   document.getElementById("stMiss").textContent=counts.miss;
   document.getElementById("stCombo").textContent=maxCombo;
+  /* FC/AP 徽章:AP=全连且所有音符最高判定(大P),FC=全连无 Miss */
+  var badgeEl=document.getElementById("resultBadge");
+  var judgedTotal=counts.cp+counts.perfect+counts.great+counts.good+counts.miss;
+  if(judgedTotal>0&&counts.miss===0&&counts.perfect===0&&counts.great===0&&counts.good===0){
+    badgeEl.textContent="AP · ALL PERFECT"; badgeEl.className="result-badge ap"; badgeEl.hidden=false;
+  }else if(judgedTotal>0&&counts.miss===0){
+    badgeEl.textContent="FC · FULL COMBO"; badgeEl.className="result-badge fc"; badgeEl.hidden=false;
+  }else{ badgeEl.hidden=true; badgeEl.textContent=""; badgeEl.className=""; }
   resultOverlay.hidden=false;
 }
 
@@ -27850,7 +27913,7 @@ function updateGame(now){
         }
         if(now>=n.time+n.dur) applyJudgment(n,longGrade(n));
       }else if(n.type==="slide"){
-        if(now>=noteEnd(n)+0.18){
+        if(now>=slideEndAdj(n)+0.18){
           var frac=n.checkpointsHit/n.checkpoints;
           var g3;
           if(frac>=0.99) g3=(n.headGrade==="miss")?"great":(n.headGrade||"great");
@@ -27867,7 +27930,10 @@ function updateGame(now){
     updateGame._prog=progPct;
     progressBar.style.width=progPct+"%";
   }
-  if(realNow>Math.min(curLen+0.5, chartEnd+1.1+Math.abs(judgeOffsetMs)/1000)){
+  var endLimit=Math.min(curLen+0.5, chartEnd+1.1+Math.abs(judgeOffsetMs)/1000);
+  if(chartEndAdj>chartEnd)
+    endLimit=Math.max(endLimit,chartEndAdj+0.35+Math.abs(judgeOffsetMs)/1000);
+  if(realNow>endLimit){
     chart.forEach(function(n){ if(n.state!=="done") applyJudgment(n,"miss"); });
     finishGame();
   }
@@ -27920,6 +27986,19 @@ function buildBackground(){
   var mainCtx=ctx2d;
   ctx2d=bgCanvas.getContext("2d");
   ctx2d.setTransform(view.dpr,0,0,view.dpr,0,0);
+  if(selDarkBg||selMinimalRing){
+    /* 深色/极简:纯黑底,不画机台边框/灯带/光晕/扇区分隔线/参考环 */
+    ctx2d.fillStyle=selDarkBg?"#000000":"#0a0f24";
+    ctx2d.fillRect(0,0,view.w,view.h);
+    if(!selDarkBg){
+      var scr0=ctx2d.createRadialGradient(cx,cy-R*0.35,R*0.1,cx,cy,R+15);
+      scr0.addColorStop(0,"#232a52");scr0.addColorStop(0.55,"#141b3d");scr0.addColorStop(1,"#0a0f24");
+      ctx2d.beginPath();ctx2d.arc(cx,cy,R+15,0,Math.PI*2);
+      ctx2d.fillStyle=scr0;ctx2d.fill();
+    }
+    ctx2d=mainCtx;
+    return;
+  }
   var LED=["#d96a9e","#d98a4a","#cbb65a","#5da87a","#4a9ec4","#8a76c4"];
   ctx2d.save();
   ctx2d.beginPath();ctx2d.ellipse(cx,cy+R*0.05,R+38,(R+38)*0.97,0,0,Math.PI*2);
@@ -27982,6 +28061,8 @@ function starPath(x,y,r,rot){
   ctx2d.closePath();
 }
 function approachP(note,now){
+  /* 星星头与其它音符一样按音符流速飞；星星速度只管等一拍后
+     沿轨迹滑动的倍率（见 starSpeedMult） */
   return 1-(note.time-now)/approachTime();
 }
 function radiusAt(p){ return view.R*Math.pow(clamp(p,0,1.15),0.86); }
@@ -28575,7 +28656,7 @@ function drawNote(n,now){
        进度。追赶平滑按真实帧时间步算（exp 衰减），
        30/60/120Hz 手感一致，且只进不退。 */
     var litFrac=n.checkpoints?n.checkpointsHit/n.checkpoints:0;
-    var timeProg=now>=slideStart(n)?clamp((now-slideStart(n))/n.dur*selStarSpeed,0,1):0;
+    var timeProg=now>=slideStart(n)?clamp((now-slideStart(n))/slideTravelDur(n),0,1):0;
     if(now<slideStart(n)||n._starFrac==null){
       n._starFrac=Math.max(timeProg,litFrac);
     }else{
@@ -28914,7 +28995,7 @@ function draw(nowMs){
 
   // 静态背景（预渲染）+ 灯带节拍呼吸一圈
   if(bgCanvas) ctx2d.drawImage(bgCanvas,0,0,view.w,view.h);
-  if(beatPhase>0.02){
+  if(beatPhase>0.02&&!selMinimalRing&&!selDarkBg){
     ctx2d.beginPath();ctx2d.arc(cx,cy,R+24,0,Math.PI*2);
     ctx2d.strokeStyle="rgba(255,255,255,"+(beatPhase*0.13)+")";
     ctx2d.lineWidth=7;ctx2d.stroke();
@@ -28969,6 +29050,17 @@ function draw(nowMs){
       ctx2d.fillStyle="#ffb347";
       ctx2d.fillText("COMBO",cx,cy+R*0.30+comboFont*0.72);
     }
+    /* FC/AP 进行中指示:还活着才显示,出了 Miss(或 AP 出了非大P)立刻消失 */
+    if(selShowFcAp&&(counts.cp+counts.perfect+counts.great+counts.good+counts.miss)>0&&counts.miss===0){
+      var fcApText=(counts.perfect+counts.great+counts.good)===0?"AP":"FC";
+      var fcFont=Math.max(12,R*0.06);
+      ctx2d.font="800 "+fcFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
+      var fcY=cy+R*0.30+((selShowCombo&&combo>=2)?comboFont*0.72+lblFont*1.3:0);
+      ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=fcFont*0.28;
+      ctx2d.strokeText(fcApText,cx,fcY);
+      ctx2d.fillStyle=fcApText==="AP"?"#ffe45e":"#5ec8ff";
+      ctx2d.fillText(fcApText,cx,fcY);
+    }
     ctx2d.restore();
   }
 
@@ -28984,7 +29076,8 @@ function draw(nowMs){
     }
   }
 
-  // 中心圆盘：小而安静，圆心留空给判定
+  // 中心圆盘：小而安静，圆心留空给判定（设置可关）
+  if(selShowCenter){
   ctx2d.save();
   ctx2d.beginPath();ctx2d.arc(cx,cy,R*0.085,0,Math.PI*2);
   ctx2d.fillStyle="rgba(255,255,255,.92)";ctx2d.fill();
@@ -28992,20 +29085,34 @@ function draw(nowMs){
   ctx2d.beginPath();ctx2d.arc(cx,cy,R*0.028,0,Math.PI*2);
   ctx2d.fillStyle="#ff2d95";ctx2d.fill();
   ctx2d.restore();
+  }
 
   // 判定环（最上层）
   ctx2d.save();
   ctx2d.beginPath();ctx2d.arc(cx,cy,R,0,Math.PI*2);
   ctx2d.strokeStyle="#ffffff";
-  ctx2d.lineWidth=4;
+  ctx2d.lineWidth=selMinimalRing?1.5:4;
   ctx2d.stroke();
-  ctx2d.beginPath();ctx2d.arc(cx,cy,R+7,0,Math.PI*2);
-  ctx2d.strokeStyle="rgba(94,200,255,.55)";ctx2d.lineWidth=2;
-  ctx2d.stroke();
+  if(!selMinimalRing){
+    ctx2d.beginPath();ctx2d.arc(cx,cy,R+7,0,Math.PI*2);
+    ctx2d.strokeStyle="rgba(94,200,255,.55)";ctx2d.lineWidth=2;
+    ctx2d.stroke();
+  }
   ctx2d.restore();
 
   // 8 个外圈按钮（白色按钮 + 彩色边框，压中变色发光）
   for(var b=0;b<8;b++){
+    if(selMinimalRing){
+      var ba0=laneAngle(b), bp0=lanePos(b,R);
+      var bFlash0=clamp(1-(tReal-laneFlash[b])/0.28,0,1);
+      var bPressed0=(state==="playing"&&lanePressed(b));
+      ctx2d.save();
+      ctx2d.beginPath();ctx2d.arc(bp0.x,bp0.y,(bPressed0||bFlash0>0.05)?7:5,0,Math.PI*2);
+      ctx2d.fillStyle=(bPressed0||bFlash0>0.05)?(typeof BTN_COLORS!=="undefined"?BTN_COLORS:BTN)[b]:"#ffffff";
+      ctx2d.fill();
+      ctx2d.restore();
+      continue;
+    }
     var ba=laneAngle(b);
     var bFlash=clamp(1-(tReal-laneFlash[b])/0.28,0,1);
     var bPressed=(state==="playing"&&lanePressed(b));
@@ -29047,7 +29154,7 @@ function draw(nowMs){
   if(state==="playing"||state==="paused"){
     for(var si2=chartStartIdx;si2<visEnd;si2++){
       var sn2=chart[si2];
-      if(sn2.type==="slide"&&sn2.state!=="done"&&noteEnd(sn2)>now-0.4)
+      if(sn2.type==="slide"&&sn2.state!=="done"&&slideEndAdj(sn2)>now-0.4)
         drawNote(sn2,now);
     }
   }
@@ -29597,13 +29704,17 @@ speedRangeEl.addEventListener("input",function(e){
 refreshSpeedUI();
 var starSpeedRangeEl=document.getElementById("starSpeedRange");
 function refreshStarSpeedUI(){
-  starSpeedRangeEl.value=selStarSpeed;
-  document.getElementById("starSpeedVal").textContent=selStarSpeed.toFixed(1)+"×";
+  starSpeedRangeEl.value=selStarSpeedValue;
+  document.getElementById("starSpeedVal").textContent=selStarSpeedValue.toFixed(2);
+  document.getElementById("starSpeedHint").textContent=
+    "星星滑动 ×"+starSpeedMult().toFixed(2)+(selStarSpeedValue===5.5?"（原速）":"")
+    +" · 等一拍后沿轨迹匀速滑动，越大滑得越快、要越早滑完；星星头飞出跟音符流速 · 设置会自动记住";
 }
 starSpeedRangeEl.addEventListener("input",function(e){
-  selStarSpeed=clamp(parseFloat(e.target.value)||1,0.5,2);
+  selStarSpeedValue=clamp(parseFloat(e.target.value)||5.5,1,12);
   refreshStarSpeedUI();
   saveSettings();
+  refreshSettingsSummary();
 });
 refreshStarSpeedUI();
 bindSeg("mirrorSeg","data-mirror",function(v){selMirror=v;saveSettings();});
@@ -29636,6 +29747,20 @@ bindSeg("showAchSeg","data-showach",function(v){
 bindSeg("scoreModeSeg","data-scoremode",function(v){
   selScoreMode=(v==="down"?"down":"up"); saveSettings();
 });
+bindSeg("showFcApSeg","data-showfcap",function(v){
+  selShowFcAp=(v==="on"); saveSettings();
+});
+bindSeg("darkBgSeg","data-darkbg",function(v){
+  selDarkBg=(v==="on"); saveSettings(); applyDarkBg();
+  if(typeof buildBackground==="function") buildBackground();
+});
+bindSeg("minimalRingSeg","data-minimalring",function(v){
+  selMinimalRing=(v==="on"); saveSettings();
+  if(typeof buildBackground==="function") buildBackground();
+});
+bindSeg("showCenterSeg","data-showcenter",function(v){
+  selShowCenter=(v==="on"); saveSettings();
+});
 bindSeg("skinSeg","data-skin",function(v){
   selSkin=v; saveSettings(); refreshSettingsSummary();
   if(selSkin==="modern") loadSkin();
@@ -29654,7 +29779,7 @@ bindSeg("skinSeg","data-skin",function(v){
 /* 游戏设置面板：主菜单一个入口打开，✕/完成/点面板外/Esc 关闭 */
 function refreshSettingsSummary(){
   document.getElementById("settingsSummary").textContent=
-    "流速 "+selSpeedValue.toFixed(2)+" · FAST/LATE "+(selFastLate?"开":"关")
+    "流速 "+selSpeedValue.toFixed(2)+" · 星星 "+selStarSpeedValue.toFixed(2)+" · FAST/LATE "+(selFastLate?"开":"关")
     +" · "+SKIN_LABELS[selSkin];
 }
 function openSettings(){ settingsOverlay.hidden=false; }
@@ -29711,6 +29836,18 @@ document.getElementById("showAchSeg").querySelectorAll("button").forEach(functio
 });
 document.getElementById("scoreModeSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",b.getAttribute("data-scoremode")===selScoreMode);
+});
+document.getElementById("showFcApSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-showfcap")==="on")===selShowFcAp);
+});
+document.getElementById("darkBgSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-darkbg")==="on")===selDarkBg);
+});
+document.getElementById("minimalRingSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-minimalring")==="on")===selMinimalRing);
+});
+document.getElementById("showCenterSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-showcenter")==="on")===selShowCenter);
 });
 document.getElementById("skinSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",b.getAttribute("data-skin")===selSkin);
