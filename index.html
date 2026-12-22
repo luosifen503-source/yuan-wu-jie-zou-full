@@ -370,6 +370,9 @@
   #rankBig.cool{background:linear-gradient(180deg,#7dd3fc,#0090e8 60%,#2563eb);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 4px 0 rgba(255,255,255,.95)) drop-shadow(0 10px 22px rgba(0,144,232,.5))}
   .result-ach{text-align:center;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-size:clamp(32px,9vw,44px);font-weight:800;color:#ff2d95}
   .result-sub{text-align:center;color:#5b679a;font-size:14px;margin-top:4px}
+  .result-badge{margin:10px auto 0;width:max-content;max-width:92%;padding:6px 18px;border-radius:999px;font-family:"M PLUS Rounded 1c",Orbitron,sans-serif;font-weight:800;font-size:clamp(15px,4.5vw,20px);letter-spacing:.08em;text-align:center}
+  .result-badge.ap{background:linear-gradient(180deg,#fff3b0,#ffd60a);color:#7a5200;box-shadow:0 4px 14px rgba(255,183,0,.45)}
+  .result-badge.fc{background:linear-gradient(180deg,#b8ecff,#38bdf8);color:#075985;box-shadow:0 4px 14px rgba(56,189,248,.45)}
   .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px}
   .stat{
     border-radius:20px;padding:10px 15px;background:#fff;border:3px solid #eef2ff;
@@ -623,7 +626,11 @@
           <button type="button" data-scoremode="up" class="sel">分数 从0往上加</button>
           <button type="button" data-scoremode="down">分数 从101往下扣</button>
         </div>
-        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。设置会自动记住。</p>
+        <div class="seg blue mirror-seg" id="showFcApSeg" role="group" aria-label="FC/AP 指示显示" style="margin-top:9px">
+          <button type="button" data-showfcap="on" class="sel">FC/AP 指示 显示</button>
+          <button type="button" data-showfcap="off">FC/AP 指示 隐藏</button>
+        </div>
+        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。FC/AP 指示：游戏内连击下方显示，FC=全连（没有一个 Miss），AP=所有音符都是大P，断了就消失；结算画面也会显示 FC/AP 徽章。设置会自动记住。</p>
 
         </div>
         <button class="big-btn settings-done" id="settingsDoneBtn" type="button">完成</button>
@@ -647,6 +654,7 @@
         <div id="rankBig">SSS</div>
         <div class="result-ach" id="resultAch">100.00%</div>
         <div class="result-sub" id="resultSub"></div>
+        <div id="resultBadge" hidden></div>
         <div class="stat-grid">
           <div class="stat"><span class="k" style="color:#854d0e;background:#fef08a;border-radius:999px;padding:3px 9px;display:inline-block;text-align:center;line-height:1.3">大P CRITICAL PERFECT</span><span class="v" id="stCp">0</span></div>
           <div class="stat"><span class="k" style="color:#b45309;background:#fef3c7;border-radius:999px;padding:3px 9px;display:inline-block;text-align:center;line-height:1.3">小p PERFECT</span><span class="v" id="stPerfect">0</span></div>
@@ -736,6 +744,8 @@ var selFastLate = true;
    up=从 0 往上加(默认),down=从 101.0000% 往下扣。只改呈现,不改判定计分 */
 var selShowCombo = true, selShowAch = true;
 var selScoreMode = "up";
+/* FC/AP 进行中指示默认开:FC=无 Miss,AP=全大P,断了消失;结算徽章不受此开关影响 */
+var selShowFcAp = true;
 /* 按键皮肤+音效四套：dango=暮色奶油团子，dusk=暮色黄昏星空
    （程序绘制+专属音效），modern=用户传的 Modern 皮肤图（默认），
    classic=原版矢量绘制。后两套共用原按键音。 */
@@ -759,6 +769,7 @@ function loadSettings(){
     if(localStorage.getItem("yuanwu.showCombo")==="0") selShowCombo=false;
     if(localStorage.getItem("yuanwu.showAch")==="0") selShowAch=false;
     if(localStorage.getItem("yuanwu.scoreMode")==="down") selScoreMode="down";
+    if(localStorage.getItem("yuanwu.showFcAp")==="0") selShowFcAp=false;
     var sk=localStorage.getItem("yuanwu.skin");
     if(SKIN_LABELS[sk]) selSkin=sk;
   }catch(e){}
@@ -776,6 +787,7 @@ function saveSettings(){
     localStorage.setItem("yuanwu.showCombo",selShowCombo?"1":"0");
     localStorage.setItem("yuanwu.showAch",selShowAch?"1":"0");
     localStorage.setItem("yuanwu.scoreMode",selScoreMode);
+    localStorage.setItem("yuanwu.showFcAp",selShowFcAp?"1":"0");
     localStorage.setItem("yuanwu.skin",selSkin);
   }catch(e){}
 }
@@ -25025,6 +25037,14 @@ function finishGame(){
   document.getElementById("stGood").textContent=counts.good;
   document.getElementById("stMiss").textContent=counts.miss;
   document.getElementById("stCombo").textContent=maxCombo;
+  /* FC/AP 徽章:AP=全连且所有音符最高判定(大P),FC=全连无 Miss */
+  var badgeEl=document.getElementById("resultBadge");
+  var judgedTotal=counts.cp+counts.perfect+counts.great+counts.good+counts.miss;
+  if(judgedTotal>0&&counts.miss===0&&counts.perfect===0&&counts.great===0&&counts.good===0){
+    badgeEl.textContent="AP · ALL PERFECT"; badgeEl.className="result-badge ap"; badgeEl.hidden=false;
+  }else if(judgedTotal>0&&counts.miss===0){
+    badgeEl.textContent="FC · FULL COMBO"; badgeEl.className="result-badge fc"; badgeEl.hidden=false;
+  }else{ badgeEl.hidden=true; badgeEl.textContent=""; badgeEl.className=""; }
   resultOverlay.hidden=false;
 }
 
@@ -26226,6 +26246,17 @@ function draw(nowMs){
       ctx2d.fillStyle="#ffb347";
       ctx2d.fillText("COMBO",cx,cy+R*0.30+comboFont*0.72);
     }
+    /* FC/AP 进行中指示:还活着才显示,出了 Miss(或 AP 出了非大P)立刻消失 */
+    if(selShowFcAp&&(counts.cp+counts.perfect+counts.great+counts.good+counts.miss)>0&&counts.miss===0){
+      var fcApText=(counts.perfect+counts.great+counts.good)===0?"AP":"FC";
+      var fcFont=Math.max(12,R*0.06);
+      ctx2d.font="800 "+fcFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
+      var fcY=cy+R*0.30+((selShowCombo&&combo>=2)?comboFont*0.72+lblFont*1.3:0);
+      ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=fcFont*0.28;
+      ctx2d.strokeText(fcApText,cx,fcY);
+      ctx2d.fillStyle=fcApText==="AP"?"#ffe45e":"#5ec8ff";
+      ctx2d.fillText(fcApText,cx,fcY);
+    }
     ctx2d.restore();
   }
 
@@ -26893,6 +26924,9 @@ bindSeg("showAchSeg","data-showach",function(v){
 bindSeg("scoreModeSeg","data-scoremode",function(v){
   selScoreMode=(v==="down"?"down":"up"); saveSettings();
 });
+bindSeg("showFcApSeg","data-showfcap",function(v){
+  selShowFcAp=(v==="on"); saveSettings();
+});
 bindSeg("skinSeg","data-skin",function(v){
   selSkin=v; saveSettings(); refreshSettingsSummary();
   if(selSkin==="modern") loadSkin();
@@ -26968,6 +27002,9 @@ document.getElementById("showAchSeg").querySelectorAll("button").forEach(functio
 });
 document.getElementById("scoreModeSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",b.getAttribute("data-scoremode")===selScoreMode);
+});
+document.getElementById("showFcApSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-showfcap")==="on")===selShowFcAp);
 });
 document.getElementById("skinSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",b.getAttribute("data-skin")===selSkin);
