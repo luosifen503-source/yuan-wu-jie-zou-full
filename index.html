@@ -536,8 +536,8 @@
         <div class="opt-label">音符流速</div>
         <div class="offset-row">
           <span class="off-end">1.0 慢</span>
-          <input type="range" id="speedRange" min="1" max="10" step="0.25" value="5.5" aria-label="音符流速，1.0 到 10.0，越大飞得越快">
-          <span class="off-end">10.0 快</span>
+          <input type="range" id="speedRange" min="1" max="12" step="0.25" value="5.5" aria-label="音符流速，1.0 到 12.0，越大飞得越快">
+          <span class="off-end">12.0 快</span>
           <span id="speedVal">5.50</span>
         </div>
         <p class="offset-hint" id="speedHint">音符飞行约 1.45 秒 · 只改流速，不改判定时机</p>
@@ -601,6 +601,20 @@
           <button type="button" data-record="off">录制模式 关</button>
         </div>
         <p class="offset-hint">开着时隐藏「音频缓冲中」和「暮色自动演示中」两个提示条，录视频画面干净（音频真卡住也不弹）；关掉恢复显示。结算仍会标自动演示。设置会自动记住。</p>
+        <div class="opt-label">游戏内显示</div>
+        <div class="seg blue mirror-seg" id="showComboSeg" role="group" aria-label="连击数显示">
+          <button type="button" data-showcombo="on" class="sel">连击数 显示</button>
+          <button type="button" data-showcombo="off">连击数 隐藏</button>
+        </div>
+        <div class="seg blue mirror-seg" id="showAchSeg" role="group" aria-label="完成率显示" style="margin-top:9px">
+          <button type="button" data-showach="on" class="sel">完成率 显示</button>
+          <button type="button" data-showach="off">完成率 隐藏</button>
+        </div>
+        <div class="seg blue mirror-seg" id="scoreModeSeg" role="group" aria-label="分数显示方式" style="margin-top:9px">
+          <button type="button" data-scoremode="up" class="sel">分数 从0往上加</button>
+          <button type="button" data-scoremode="down">分数 从101往下扣</button>
+        </div>
+        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。设置会自动记住。</p>
 
         </div>
         <button class="big-btn settings-done" id="settingsDoneBtn" type="button">完成</button>
@@ -706,6 +720,10 @@ var selVibrate = true, selParticles = true;
 var selRecordMode = true;
 /* FAST/LATE 速度提示默认开：判定文字下方显示打早/打晚与毫秒偏差 */
 var selFastLate = true;
+/* 游戏内显示:连击数/完成率可隐藏;分数显示二选一——
+   up=从 0 往上加(默认),down=从 101.0000% 往下扣。只改呈现,不改判定计分 */
+var selShowCombo = true, selShowAch = true;
+var selScoreMode = "up";
 /* 按键皮肤+音效四套：dango=暮色奶油团子，dusk=暮色黄昏星空
    （程序绘制+专属音效），modern=用户传的 Modern 皮肤图（默认），
    classic=原版矢量绘制。后两套共用原按键音。 */
@@ -715,7 +733,7 @@ var SKIN_LABELS = { dango:"奶油团子", dusk:"黄昏星空", modern:"Modern", 
 function loadSettings(){
   try{
     var s=parseFloat(localStorage.getItem("yuanwu.speed"));
-    if(isFinite(s)) selSpeedValue=clamp(Math.round(s*4)/4,1,10);
+    if(isFinite(s)) selSpeedValue=clamp(Math.round(s*4)/4,1,12);
     var m=localStorage.getItem("yuanwu.mirror");
     if(MIRROR_LABELS[m]) selMirror=m;
     var v=parseFloat(localStorage.getItem("yuanwu.sfxVol"));
@@ -724,6 +742,9 @@ function loadSettings(){
     if(localStorage.getItem("yuanwu.particles")==="0") selParticles=false;
     if(localStorage.getItem("yuanwu.recordMode")==="0") selRecordMode=false;
     if(localStorage.getItem("yuanwu.fastLate")==="0") selFastLate=false;
+    if(localStorage.getItem("yuanwu.showCombo")==="0") selShowCombo=false;
+    if(localStorage.getItem("yuanwu.showAch")==="0") selShowAch=false;
+    if(localStorage.getItem("yuanwu.scoreMode")==="down") selScoreMode="down";
     var sk=localStorage.getItem("yuanwu.skin");
     if(SKIN_LABELS[sk]) selSkin=sk;
   }catch(e){}
@@ -737,6 +758,9 @@ function saveSettings(){
     localStorage.setItem("yuanwu.particles",selParticles?"1":"0");
     localStorage.setItem("yuanwu.recordMode",selRecordMode?"1":"0");
     localStorage.setItem("yuanwu.fastLate",selFastLate?"1":"0");
+    localStorage.setItem("yuanwu.showCombo",selShowCombo?"1":"0");
+    localStorage.setItem("yuanwu.showAch",selShowAch?"1":"0");
+    localStorage.setItem("yuanwu.scoreMode",selScoreMode);
     localStorage.setItem("yuanwu.skin",selSkin);
   }catch(e){}
 }
@@ -20784,6 +20808,7 @@ var state = "menu"; // menu | countdown/playing | paused | result
 var selDiff = "easy";
 var chart = [], chartMax = 1;
 var combo = 0, maxCombo = 0, earned = 0;
+var judgedWeight = 0, breakJudgedWeight = 0; /* 已判定权重(101往下扣显示用) */
 var cpWeight = 0, perfectWeight = 0;           // 大P / 小p 的权重累计（额外1%用）
 var breakCpWeight = 0, breakPerfectWeight = 0, breakTotalWeight = 0;
 var counts = { cp:0, perfect:0, great:0, good:0, miss:0 };
@@ -23877,6 +23902,8 @@ function applyJudgment(note,grade){
   note.state="done"; note.finalGrade=grade;
   counts[grade]+=(note.comboValue||1); /* 原版 Slide 头+本体算两个音符 */
   earned+=note.weight*RATIO[grade];
+  judgedWeight+=note.weight;
+  if(note.type==="break"||note.brk) breakJudgedWeight+=note.weight;
   if(grade==="cp"){ cpWeight+=note.weight; if(note.type==="break"||note.brk) breakCpWeight+=note.weight; }
   if(grade==="perfect"){ perfectWeight+=note.weight; if(note.type==="break"||note.brk) breakPerfectWeight+=note.weight; }
   if(grade==="miss"){ combo=0; }
@@ -23959,6 +23986,17 @@ function achievement(){
   return Math.min(101, base + 0.5*breakRatio + 0.5*cpRatio);
 }
 function score(){ return Math.round(achievement()*10000); }
+/* 分数显示:up=从0往上加;down=从101.0000%往下扣(只扣已判定部分的损失,
+   未判定按全大P预估,打完与最终达成率一致)。不改判定计分本身 */
+function displayAchievement(){
+  if(selScoreMode!=="down"||!chart.length) return achievement();
+  var loss=(judgedWeight-earned)/chartMax*100;
+  var breakPossible=breakTotalWeight>0
+    ? (breakCpWeight+0.5*breakPerfectWeight+(breakTotalWeight-breakJudgedWeight))/breakTotalWeight
+    : (cpWeight+0.5*perfectWeight+(chartMax-judgedWeight))/chartMax;
+  var cpPossible=(cpWeight+(chartMax-judgedWeight))/chartMax;
+  return Math.max(0,Math.min(101,100-loss+0.5*breakPossible+0.5*cpPossible));
+}
 
 var scoreVal=document.getElementById("scoreVal"),
     progressBar=document.getElementById("progressBar");
@@ -24849,7 +24887,7 @@ function beginGame(auto){
   chartStartIdx=0;
   chartEnd=chart.reduce(function(m,n){return Math.max(m,noteEnd(n));},0);
   chartMax=chartWeight(chart);
-  combo=0;maxCombo=0;earned=0;
+  combo=0;maxCombo=0;earned=0;judgedWeight=0;breakJudgedWeight=0;
   cpWeight=0;perfectWeight=0;breakCpWeight=0;breakPerfectWeight=0;
   breakTotalWeight=chart.reduce(function(sum,n){return sum+((n.type==="break"||n.brk)?n.weight:0);},0);
   counts={cp:0,perfect:0,great:0,good:0,miss:0};
@@ -24936,7 +24974,7 @@ function toMenu(){
   state="menu"; lastNow=-99; waitSince=0;
   autoMode=false; clearAutoTouches(); autoBadgeEl.className="";
   chart=[];chartStartIdx=0;particles=[];hitRings=[];pointers.clear();keysDown.clear();
-  combo=0;earned=0;chartMax=1;
+  combo=0;earned=0;chartMax=1;judgedWeight=0;breakJudgedWeight=0;
   cpWeight=0;perfectWeight=0;breakCpWeight=0;breakPerfectWeight=0;breakTotalWeight=0;
   counts={cp:0,perfect:0,great:0,good:0,miss:0};
   menuOverlay.hidden=false;settingsOverlay.hidden=true;pauseOverlay.hidden=true;resultOverlay.hidden=true;
@@ -26145,16 +26183,18 @@ function draw(nowMs){
     ctx2d.lineJoin="round";
     var achFont=Math.max(15,R*0.105);
     ctx2d.font="800 "+achFont+"px 'M PLUS Rounded 1c',Orbitron,sans-serif";
-    if(draw._achEarned!==earned||draw._achCp!==cpWeight||draw._achMax!==chartMax){
-      draw._achEarned=earned; draw._achCp=cpWeight; draw._achMax=chartMax;
-      draw._achText=achievement().toFixed(4)+"%";
+    if(draw._achEarned!==earned||draw._achCp!==cpWeight||draw._achMax!==chartMax||draw._achJudged!==judgedWeight||draw._achMode!==selScoreMode){
+      draw._achEarned=earned; draw._achCp=cpWeight; draw._achMax=chartMax; draw._achJudged=judgedWeight; draw._achMode=selScoreMode;
+      draw._achText=displayAchievement().toFixed(4)+"%";
     }
     var achText=draw._achText;
-    ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=achFont*0.22;
-    ctx2d.strokeText(achText,cx,cy-R*0.52);
-    ctx2d.fillStyle="#ff7ac0";
-    ctx2d.fillText(achText,cx,cy-R*0.52);
-    if(combo>=2){
+    if(selShowAch){
+      ctx2d.strokeStyle="rgba(8,12,34,.75)";ctx2d.lineWidth=achFont*0.22;
+      ctx2d.strokeText(achText,cx,cy-R*0.52);
+      ctx2d.fillStyle="#ff7ac0";
+      ctx2d.fillText(achText,cx,cy-R*0.52);
+    }
+    if(selShowCombo&&combo>=2){
       var popAge=tReal-comboPopAt;
       var popScale=1+(comboPopBig?0.5:0.3)*Math.exp(-popAge*9)*Math.cos(popAge*26);
       if(popAge>0.45) popScale=1;
@@ -26791,7 +26831,7 @@ function refreshSpeedUI(){
     "音符飞行约 "+approachTime().toFixed(2)+" 秒 · 只改流速，不改判定时机 · 设置会自动记住";
 }
 speedRangeEl.addEventListener("input",function(e){
-  selSpeedValue=clamp(parseFloat(e.target.value)||5.5,1,10);
+  selSpeedValue=clamp(parseFloat(e.target.value)||5.5,1,12);
   refreshSpeedUI();
   saveSettings();
   refreshSettingsSummary();
@@ -26817,6 +26857,15 @@ bindSeg("recordSeg","data-record",function(v){
 });
 bindSeg("fastLateSeg","data-fastlate",function(v){
   selFastLate=(v==="on"); saveSettings(); refreshSettingsSummary();
+});
+bindSeg("showComboSeg","data-showcombo",function(v){
+  selShowCombo=(v==="on"); saveSettings();
+});
+bindSeg("showAchSeg","data-showach",function(v){
+  selShowAch=(v==="on"); saveSettings();
+});
+bindSeg("scoreModeSeg","data-scoremode",function(v){
+  selScoreMode=(v==="down"?"down":"up"); saveSettings();
 });
 bindSeg("skinSeg","data-skin",function(v){
   selSkin=v; saveSettings(); refreshSettingsSummary();
@@ -26884,6 +26933,15 @@ document.getElementById("recordSeg").querySelectorAll("button").forEach(function
 });
 document.getElementById("fastLateSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",(b.getAttribute("data-fastlate")==="on")===selFastLate);
+});
+document.getElementById("showComboSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-showcombo")==="on")===selShowCombo);
+});
+document.getElementById("showAchSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",(b.getAttribute("data-showach")==="on")===selShowAch);
+});
+document.getElementById("scoreModeSeg").querySelectorAll("button").forEach(function(b){
+  b.classList.toggle("sel",b.getAttribute("data-scoremode")===selScoreMode);
 });
 document.getElementById("skinSeg").querySelectorAll("button").forEach(function(b){
   b.classList.toggle("sel",b.getAttribute("data-skin")===selSkin);
