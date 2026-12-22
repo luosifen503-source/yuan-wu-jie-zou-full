@@ -707,7 +707,7 @@ var BEAT = 60 / BPM;
 var BARS = 40;
 var SONG_LEN = BARS * 4 * BEAT; // ≈72.7s
 var LANES = 8;
-var LANE_KEYS = ["W","E","D","C","X","Z","A","Q"]; // 上 右上 右 右下 下 左下 左 左上
+var LANE_KEYS = ["W","E","D","C","X","Z","A","Q"]; // 左上 右上 右上侧 右下侧 右下 左下 左下侧 左上侧
 var DIFFS = {
   easy:   { label:"BASIC",    seed:20261219, win:1.65 },
   normal: { label:"ADVANCED", seed:77031,    win:1.2  },
@@ -755,8 +755,8 @@ var selMirror = "none";
 var MIRROR_LABELS = { none:"无镜像", lr:"左右镜像", ud:"上下镜像", rot:"旋转180°" };
 function mirrorLane(lane, mode){
   if(lane==null) return lane;
-  if(mode==="lr")  return (8-lane)%8;        // 左右翻：上/下不动，左↔右
-  if(mode==="ud")  return (4-lane+8)%8;      // 上下翻：左/右不动，上↔下
+  if(mode==="lr")  return (9-lane)%8;        // 左右翻：上/下不动，左↔右
+  if(mode==="ud")  return (5-lane+8)%8;      // 上下翻：左/右不动，上↔下
   if(mode==="rot") return (lane+4)%8;        // 旋转 180°
   return lane;
 }
@@ -23425,7 +23425,7 @@ function parseSimai(text,first){
     n.heldTime=0; n.checkpointsHit=0; n.each=!!n.each;
     n.comboValue=n.comboValue||1; notes.push(n); return n;
   }
-  function handOf(lane){ return lane>=5?0:(lane>=1&&lane<=3?1:undefined); }
+  function handOf(lane){ return (lane===0||lane>=5)?0:1; }
   function parseNote(part,each){
     var m=part.match(/^([ABCDE])(\d)?(.*)$/);
     if(m){
@@ -23638,7 +23638,7 @@ var autoMode = false;      // 暮色自动演示
 
 /* ---------------- 工具 ---------------- */
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
-function laneAngle(lane){ return -Math.PI/2 + lane * Math.PI/4; }
+function laneAngle(lane){ return -Math.PI/2 - Math.PI/8 + lane * Math.PI/4; } /* 原作八键错开22.5°:lane0左上 lane1右上,正上下左右无键 */
 function lanePos(lane, r){ var a=laneAngle(lane); return { x:view.cx+Math.cos(a)*r, y:view.cy+Math.sin(a)*r }; }
 function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
 function midiHz(m){ return 440*Math.pow(2,(m-69)/12); }
@@ -23650,7 +23650,7 @@ function midiHz(m){ return 440*Math.pow(2,(m-69)/12); }
 function acClamp(v,a,b){ return v<a?a:(v>b?b:v); }
 function acCircDist(a,b){ if(a==null||b==null||a<0||b<0) return 2; var d=Math.abs(a-b)%8; return d>4?8-d:d; }
 function acRng(seed){ var a=seed|0; return function(){ a=a+0x6D2B79F5|0; var t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
-function acSideOf(lane){ if(lane==null) return -1; if(lane>=5) return 0; if(lane>=1&&lane<=3) return 1; return -1; }
+function acSideOf(lane){ if(lane==null) return -1; return (lane===0||lane>=5)?0:1; }
 function acNoteEnd(n){ return n.type==="slide" ? n.time+(n.wait||0)+n.dur : n.time+(n.dur||0); }
 
 /* 绝赞分配：Break 不止 Tap——Hold/Slide 星星头/Touch/中心长按
@@ -24702,7 +24702,7 @@ function genMasterChart(song){
   function chance(p){ return rng()<p; }
   function circDist(a,b){ if(a<0||b<0) return 2; var d=Math.abs(a-b)%8; return d>4?8-d:d; }
   function circDistF(a,b){ var d=Math.abs(a-b)%8; return d>4?8-d:d; }
-  function sideOf(lane){ if(lane>=5) return 0; if(lane>=1&&lane<=3) return 1; return -1; }
+  function sideOf(lane){ return (lane===0||lane>=5)?0:1; }
   function maxMove(dtBeat){ return 0.6+(Math.max(0,dtBeat)*BEAT)/0.11; }
   function typeKey(n){ return n.type==="touchHold"?"touch":n.type; }
   function arcPos(lane,delta,wait,travel,rel){
@@ -26872,7 +26872,7 @@ function songNow(){
 function posInfo(x,y){
   var dx=x-view.cx, dy=y-view.cy;
   var dist=Math.hypot(dx,dy);
-  var ang=Math.atan2(dy,dx)+Math.PI/2;
+  var ang=Math.atan2(dy,dx)+Math.PI/2+Math.PI/8;
   var lane=((Math.round(ang/(Math.PI/4))%8)+8)%8;
   return {dx:dx,dy:dy,dist:dist,lane:lane,rf:view.R?dist/view.R:0,angle:Math.atan2(dy,dx)};
 }
@@ -27486,7 +27486,7 @@ function planAutoPerformance(){
     if(n.hand!=null) pref=n.hand&1;
     else if(n.type==="touch") pref=(n.tx||0)<-0.08?0:((n.tx||0)>0.08?1:-1);
     else if(n.type!=="touchHold"&&n.lane!=null)
-      pref=(n.lane>=5)?0:((n.lane>=1&&n.lane<=3)?1:-1);
+      pref=(n.lane===0||n.lane>=5)?0:1;
     var h;
     if(pref<0) h=hands[0].freeAt<=hands[1].freeAt?0:1;
     else if(hands[pref].freeAt>n.time-0.02&&hands[1-pref].freeAt<=n.time-0.02) h=1-pref;
