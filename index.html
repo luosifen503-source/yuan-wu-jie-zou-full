@@ -77,16 +77,16 @@
   #judgePop{
     position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);pointer-events:none;
     font-weight:900;text-align:center;white-space:normal;width:max-content;max-width:92%;
-    font-size:clamp(17px,4.6vw,27px);letter-spacing:.02em;font-family:"M PLUS Rounded 1c",Orbitron,"Noto Sans SC",sans-serif;opacity:0;z-index:5;line-height:1.08;
+    font-size:clamp(11px,3vw,16px);letter-spacing:.02em;font-family:"M PLUS Rounded 1c",Orbitron,"Noto Sans SC",sans-serif;opacity:0;z-index:5;line-height:1.08;
     -webkit-text-stroke:1px rgba(8,12,34,.85);
     text-shadow:0 1px 0 rgba(8,12,34,.9),0 2px 7px rgba(0,0,0,.55);
   }
-  #judgePop.j-cp{font-size:clamp(15px,4vw,23px)}
+  #judgePop.j-cp{font-size:clamp(10px,2.7vw,14px)}
   #judgePop.show{animation:judgeIn .72s cubic-bezier(.2,1.4,.36,1) forwards}
   @keyframes judgeIn{
-    0%{opacity:0;transform:translate(-50%,-50%) scale(1.55)}
+    0%{opacity:0;transform:translate(-50%,-50%) scale(1.25)}
     16%{opacity:1;transform:translate(-50%,-50%) scale(.92)}
-    30%{opacity:1;transform:translate(-50%,-51%) scale(1.1)}
+    30%{opacity:1;transform:translate(-50%,-51%) scale(1.05)}
     44%{opacity:1;transform:translate(-50%,-52%) scale(1)}
     70%{opacity:1;transform:translate(-50%,-54%) scale(1)}
     100%{opacity:0;transform:translate(-50%,-66%) scale(.97)}
@@ -26639,7 +26639,19 @@ function notePoint(note){
 var judgePop=document.getElementById("judgePop");
 /* dt 为按下时刻相对音符时刻的偏差（秒）：负=打早 FAST，正=打晚 LATE。
    长音符/星星用头部按下时刻；MISS 与无偏差记录时不显示。 */
-function showJudge(grade,dt){
+function showJudge(grade,dt,note){
+  /* 判定点缩小显示在对应按键旁(判定圈内侧),不挡谱面;
+     Touch 显示在其位置旁,中心长按显示在圆心旁 */
+  if(note&&view.R){
+    var px,py;
+    if(note.type==="touch"||note.type==="touchHold"){
+      px=view.cx+(note.tx||0)*view.R; py=view.cy+(note.ty||0)*view.R-view.R*0.09;
+    }else{
+      var p=lanePos(note.lane,view.R*0.8); px=p.x; py=p.y;
+    }
+    judgePop.style.left=Math.round(px)+"px";
+    judgePop.style.top=Math.round(py)+"px";
+  }
   var html=GRADE_TEXT[grade];
   if(selFastLate&&grade!=="miss"&&dt!=null&&isFinite(dt)){
     var ms=Math.round(dt*1000);
@@ -26718,7 +26730,7 @@ function applyJudgment(note,grade){
   if(grade==="miss"){ combo=0; }
   else { combo+=(note.comboValue||1); if(combo>maxCombo) maxCombo=combo;
     comboPopAt=performance.now()/1000; comboPopBig=(combo%50===0); }
-  showJudge(grade,note.hitDt);
+  showJudge(grade,note.hitDt,note);
   noteSfx(note,grade==="miss"?"miss":
     ((note.type==="hold"||note.type==="touchHold"||note.type==="slide")?"end":"hit"),grade);
   var p=notePoint(note);
