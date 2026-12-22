@@ -657,7 +657,7 @@
           <button type="button" data-showcenter="on" class="sel">中间圈 显示</button>
           <button type="button" data-showcenter="off">中间圈 隐藏</button>
         </div>
-        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。FC/AP 指示：游戏内连击下方显示，FC=全连（没有一个 Miss），AP=所有音符都是大P，断了就消失；结算画面也会显示 FC/AP 徽章。极简模式开（一键全套）：和原作图一样——纯黑背景、一条细白线判定圈、圈上八个小白点就是八个按键（按中变彩色），圈外彩色胶囊按键和字母全部去掉，圈内暗灰菱形/方块 Touch 区，机台边框、灯带、光晕、装饰环、中间圈全关，ACHIEVEMENT 蓝字居中；音符照常，星星/双押的大黄圈收细，判定小字贴按键旁保留。关掉极简模式恢复默认样子。下面深色/极简圈/中间圈是细项，极简模式一键会把它们一起切好。背景深色开：整屏纯黑，只留判定圈与音符，白色机台边框、彩色灯带、光晕、扇区分隔线、参考环都不画，页面背景也变黑。圆圈极简开：按原作图——纯黑背景、细白线判定圈、圈上八个白点对应八个按键方向（按中变彩色），圈内暗灰菱形/方块是 Touch 区，ACHIEVEMENT 百分比居中，去掉机台边框、灯带、外圈按钮、判定圈外装饰环和中间圈。中间圈隐藏：不画中心圆盘，中心长按音符照常。设置会自动记住。</p>
+        <p class="offset-hint">连击数在圆心下方、完成率在圆心上方，可分别隐藏（录视频/专注打谱用，结算照常显示）。分数显示二选一：从 0 往上加是现在这样；从 101 往下扣是开局 101.0000%、打错才往下掉，打完和最终达成率一致。只改显示，不改判定计分。FC/AP 指示：游戏内连击下方显示，FC=全连（没有一个 Miss），AP=所有音符都是大P，断了就消失；结算画面也会显示 FC/AP 徽章。极简模式开（一键全套）：和原作图一样——纯黑背景、一条细白线判定圈、圈上八个小白点就是八个按键（按中变彩色），圈外彩色胶囊按键和字母全部去掉，圈内暗灰菱形/方块 Touch 区，机台边框、灯带、光晕、装饰环全关，音符发射的中心内圈（粉圈）保留，中间圈开关可单独关，ACHIEVEMENT 蓝字居中（完成率选隐藏时不显示，极简下也生效）；音符照常，星星/双押的大黄圈收细，判定小字贴按键旁保留。关掉极简模式恢复默认样子。下面深色/极简圈/中间圈是细项，极简模式一键会把它们一起切好。背景深色开：整屏纯黑，只留判定圈与音符，白色机台边框、彩色灯带、光晕、扇区分隔线、参考环都不画，页面背景也变黑。圆圈极简开：按原作图——纯黑背景、细白线判定圈、圈上八个白点对应八个按键方向（按中变彩色），圈内暗灰菱形/方块是 Touch 区，ACHIEVEMENT 百分比居中，去掉机台边框、灯带、外圈按钮和判定圈外装饰环，发射内圈保留（中间圈开关可单独关）。中间圈隐藏：不画中心圆盘，中心长按音符照常。设置会自动记住。</p>
 
         </div>
         <button class="big-btn settings-done" id="settingsDoneBtn" type="button">完成</button>
@@ -821,7 +821,8 @@ function loadSettings(){
     if(localStorage.getItem("yuanwu.darkBg")==="1") selDarkBg=true;
     if(localStorage.getItem("yuanwu.minimalRing")==="1") selMinimalRing=true;
     if(localStorage.getItem("yuanwu.showCenter")==="0") selShowCenter=false;
-    if(selMinimalRing){ selDarkBg=true; selShowCenter=false; selShowAch=true; }
+    if(selMinimalRing){ selDarkBg=true; } /* 完成率/中间圈显隐尊重用户开关,极简不强制显示/隐藏,发射内圈保留 */
+    if(localStorage.getItem("yuanwu.centerRingKeep")!=="1"){ if(selMinimalRing) selShowCenter=true; localStorage.setItem("yuanwu.centerRingKeep","1"); } /* 一次性:旧版极简曾强制关中间圈并存档,恢复显示一次,之后开关说了算 */
     var sk=localStorage.getItem("yuanwu.skin");
     if(SKIN_LABELS[sk]) selSkin=sk;
   }catch(e){}
@@ -29137,7 +29138,7 @@ function draw(nowMs){
 
   // 中心圆盘：小而安静，圆心留空给判定（中间圈隐藏时不画，
   // 中心长按音符在 drawNote 里画，不受影响）
-  if(selShowCenter&&!selMinimalRing){
+  if(selShowCenter){ /* 极简也保留发射内圈(粉圈),只由中间圈开关控制 */
   ctx2d.save();
   ctx2d.beginPath();ctx2d.arc(cx,cy,R*0.085,0,Math.PI*2);
   ctx2d.fillStyle="rgba(255,255,255,.92)";ctx2d.fill();
@@ -29822,7 +29823,7 @@ function applyDarkBg(){
   document.body.classList.toggle("dark-bg",selDarkBg||selMinimalRing);
 }
 /* 极简模式一键全套:开=纯黑+细白判定圈+八白点按键(无圈外胶囊/字母)
-   +暗灰 Touch 区+去边框/灯带/光晕/装饰环+中间圈关+ACHIEVEMENT 居中;
+   +暗灰 Touch 区+去边框/灯带/光晕/装饰环+保留发射内圈(中间圈开关可单独关)+ACHIEVEMENT 居中;
    关=恢复默认样子。细项开关与它同步显示。 */
 function syncDisplaySegUI(){
   document.getElementById("minimalModeSeg").querySelectorAll("button").forEach(function(b){
@@ -29842,8 +29843,8 @@ function syncDisplaySegUI(){
   });
 }
 function applyMinimalMode(on){
-  if(on){ selMinimalRing=true; selDarkBg=true; selShowCenter=false; selShowAch=true; }
-  else{ selMinimalRing=false; selDarkBg=false; selShowCenter=true; }
+  if(on){ selMinimalRing=true; selDarkBg=true; } /* 不动完成率/中间圈开关:极简保留发射内圈,中间圈开关关时才隐藏 */
+  else{ selMinimalRing=false; selDarkBg=false; }
   saveSettings(); applyDarkBg(); buildBackground(); syncDisplaySegUI();
 }
 bindSeg("minimalModeSeg","data-minimalmode",function(v){
