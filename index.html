@@ -547,12 +547,12 @@
 
         <div class="opt-label">星星速度（SLIDE）</div>
         <div class="offset-row">
-          <span class="off-end">0.5× 慢</span>
-          <input type="range" id="starSpeedRange" min="0.5" max="2" step="0.1" value="1" aria-label="星星速度，0.5 到 2.0 倍，越大沿轨迹滑得越快">
-          <span class="off-end">2.0× 快</span>
-          <span id="starSpeedVal">1.0×</span>
+          <span class="off-end">1.0 慢</span>
+          <input type="range" id="starSpeedRange" min="1" max="12" step="0.25" value="5.5" aria-label="星星速度，1.0 到 12.0，越大沿轨迹滑得越快">
+          <span class="off-end">12.0 快</span>
+          <span id="starSpeedVal">5.50</span>
         </div>
-        <p class="offset-hint">默认 1.0× 是原手感。只改星星等一拍后沿轨迹滑动的快慢，不改音符流速、判定和结算；划得快时跟手追上的逻辑不变。设置会自动记住。</p>
+        <p class="offset-hint">默认 5.50 是原速（×1.00）。只改星星等一拍后沿轨迹滑动的快慢，不改音符流速、判定和结算；划得快时跟手追上的逻辑不变。设置会自动记住。</p>
 
         <div class="opt-label">谱面镜像</div>
         <div class="seg blue mirror-seg" id="mirrorSeg" role="group" aria-label="谱面镜像">
@@ -693,9 +693,11 @@ var DIFFS = {
    5.5→约 1.45 秒（旧默认慢档 2.9 秒的一半，明显更快），
    10.0→0.70 秒。 */
 var selSpeedValue = 5.5;
-/* 星星速度倍率 0.5–2.0（默认 1.0 原手感）：只改 Slide 星星
-   等一拍后沿轨迹匀速推进的快慢，独立于音符流速。 */
-var selStarSpeed = 1;
+/* 星星速度 1.0–12.0（默认 5.5=×1.00 原手感，刻度与流速
+   同一指数映射）：只改 Slide 星星等一拍后沿轨迹匀速推进
+   的快慢，独立于音符流速。 */
+var selStarSpeed = 5.5;
+function starSlideRate(){ return Math.pow(30/7,(selStarSpeed-5.5)/9); }
 var _apCacheV=null,_apCache=1.45;
 function approachTime(){
   if(_apCacheV!==selSpeedValue){
@@ -757,7 +759,7 @@ function loadSettings(){
     var s=parseFloat(localStorage.getItem("yuanwu.speed"));
     if(isFinite(s)) selSpeedValue=clamp(Math.round(s*4)/4,1,12);
     var ss=parseFloat(localStorage.getItem("yuanwu.starSpeed"));
-    if(isFinite(ss)) selStarSpeed=clamp(Math.round(ss*10)/10,0.5,2);
+    if(isFinite(ss)) selStarSpeed=clamp(Math.round(ss*4)/4,1,12);
     var m=localStorage.getItem("yuanwu.mirror");
     if(MIRROR_LABELS[m]) selMirror=m;
     var v=parseFloat(localStorage.getItem("yuanwu.sfxVol"));
@@ -25852,7 +25854,7 @@ function drawNote(n,now){
        进度。追赶平滑按真实帧时间步算（exp 衰减），
        30/60/120Hz 手感一致，且只进不退。 */
     var litFrac=n.checkpoints?n.checkpointsHit/n.checkpoints:0;
-    var timeProg=now>=slideStart(n)?clamp((now-slideStart(n))/n.dur*selStarSpeed,0,1):0;
+    var timeProg=now>=slideStart(n)?clamp((now-slideStart(n))/n.dur*starSlideRate(),0,1):0;
     if(now<slideStart(n)||n._starFrac==null){
       n._starFrac=Math.max(timeProg,litFrac);
     }else{
@@ -26886,10 +26888,10 @@ refreshSpeedUI();
 var starSpeedRangeEl=document.getElementById("starSpeedRange");
 function refreshStarSpeedUI(){
   starSpeedRangeEl.value=selStarSpeed;
-  document.getElementById("starSpeedVal").textContent=selStarSpeed.toFixed(1)+"×";
+  document.getElementById("starSpeedVal").textContent=selStarSpeed.toFixed(2);
 }
 starSpeedRangeEl.addEventListener("input",function(e){
-  selStarSpeed=clamp(parseFloat(e.target.value)||1,0.5,2);
+  selStarSpeed=clamp(parseFloat(e.target.value)||5.5,1,12);
   refreshStarSpeedUI();
   saveSettings();
 });
